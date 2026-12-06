@@ -4,9 +4,9 @@
   "type": "module",
   "engines": {
     "node": ">=22.18.0",
-    "pnpm": ">=10.0.0"
+    "pnpm": ">=12.0.0"
   },
-  "packageManager": "pnpm@10.30.3",
+  "packageManager": "pnpm@12.26.0",
   "scripts": {
     "dev": "turbo watch dev --filter @keenpix/app",
     "dev:worker": "turbo watch dev --filter @keenpix/worker",
@@ -51,19 +51,6 @@
       "react-hooks-js/set-state-in-effect": "warn",
       "react-hooks-js/static-components": "warn",
       "react-hooks-js/todo": "warn"
-    }
-  },
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "@prisma/client",
-      "@prisma/engines",
-      "prisma",
-      "esbuild",
-      "unrs-resolver",
-      "sharp"
-    ],
-    "overrides": {
-      "@hono/node-server": "^1.19.14"
     }
   },
   "devDependencies": {

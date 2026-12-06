@@ -18,3 +18,12 @@ trustPolicyExclude:
   - effect@4.0.0-beta.70
   # Resend stopped publishing provenance attestations after 6.18.0.
   - resend@6.20.0
+overrides:
+  '@hono/node-server': ^1.19.14
+allowBuilds:
+  '@prisma/client': true
+  '@prisma/engines': true
+  prisma: true
+  esbuild: true
+  unrs-resolver: true
+  sharp: true

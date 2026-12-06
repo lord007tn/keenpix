@@ -8,7 +8,7 @@ WORKDIR /app
 
 FROM base AS package-manager
 RUN apk add --no-cache curl openssl
-RUN corepack enable && corepack prepare pnpm@10.30.3 --activate
+RUN corepack enable && corepack prepare pnpm@12.26.0 --activate
 
 FROM package-manager AS deps
 COPY . .
