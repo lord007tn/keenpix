@@ -8,7 +8,7 @@ By participating, you agree to follow our [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Development Setup
 
-Prerequisites: Node 22+, pnpm 10, Docker or a local PostgreSQL database.
+Prerequisites: Node 22+, pnpm 12.26.0, Docker or a local PostgreSQL database.
 
 ```bash
 git clone https://github.com/lord007tn/keenpix.git
