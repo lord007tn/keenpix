@@ -27,3 +27,6 @@ allowBuilds:
   esbuild: true
   unrs-resolver: true
   sharp: true
+  msgpackr-extract@3.0.4: false
+  msw@2.14.6: false
+  workerd@1.20260926.1: false
