@@ -101,8 +101,9 @@
     "babel-plugin-react-compiler": "^1.0.0",
     "dotenv": "^17.4.2",
     "jsdom": "^27.4.0",
-    "typescript": "^5.9.3",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
     "vite": "8.2.1",
-    "vitest": "^4.1.10"
+    "vitest": "^4.1.10",
+    "@typescript/native": "npm:typescript@7.0.2"
   }
 }

@@ -60,8 +60,9 @@
     "knip": "^6.15.0",
     "react-doctor": "^0.2.14",
     "turbo": "^2.9.16",
-    "typescript": "^5.9.3",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
     "ultracite": "^7.7.0",
-    "vitest": "^3.2.4"
+    "vitest": "^3.2.4",
+    "@typescript/native": "npm:typescript@7.0.2"
   }
 }
