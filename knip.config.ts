@@ -84,7 +84,7 @@ const config: KnipConfig = {
       project: ['src/**/*.ts'],
     },
   },
-  ignoreDependencies: ['vitest'],
+  ignoreDependencies: ['@typescript/native', 'vitest'],
   exclude: ['types', 'nsTypes'],
 }
 
