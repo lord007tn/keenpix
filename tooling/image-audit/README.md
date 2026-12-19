@@ -144,6 +144,7 @@ files as an artifact. To refresh the baseline locally, run the same loop with
 The CLI can also compare two saved Lighthouse JSON reports for one page, for example
 before and after an image change. This mode does not read HTML and cannot be combined
 with the HTML audit options. It reads local files only and never runs Lighthouse.
+The Node.js command below works from a clean checkout without installing dependencies.
 
 ```bash
 node tooling/image-audit/cli.mjs \

@@ -8,7 +8,6 @@ import {
 } from 'node:fs'
 import { basename, isAbsolute, relative, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
-import { auditHtml } from './audit.mjs'
 import {
   compareBaseline,
   emptyBaseline,
@@ -430,7 +429,7 @@ function runLighthouse(positionals, values) {
   }
 }
 
-function run() {
+async function run() {
   const { positionals, values } = readArguments()
   if (values.help) {
     process.stdout.write(usage)
@@ -477,6 +476,8 @@ function run() {
     project: values.project ? readProject(values.project) : undefined,
   }
   const html = readInput(positionals[0], 'HTML')
+  // Lighthouse comparisons run in a bare CI checkout without jsdom.
+  const { auditHtml } = await import('./audit.mjs')
   let report
   try {
     report = auditHtml(html, options)
@@ -522,7 +523,7 @@ function run() {
 }
 
 try {
-  run()
+  await run()
 } catch (error) {
   const failure = process.argv.some((argument) =>
     argument.startsWith('--lighthouse-'),
