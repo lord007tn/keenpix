@@ -211,13 +211,17 @@ describe('image transform concurrency', () => {
   it('reserves slots for live requests and hands freed prewarm slots to them first', async () => {
     const writes = holdCacheWrites()
     const prewarms = ['p0', 'p1', 'p2', 'p3'].map(prewarmImage)
-    const live = ['l0', 'l1', 'l2', 'l3'].map(requestImage)
+    const live: Promise<Response>[] = []
     const pending: Promise<Response>[] = []
     try {
-      await vi.waitFor(() => expect(mocks.write).toHaveBeenCalledTimes(8))
+      await vi.waitFor(() => expect(mocks.write).toHaveBeenCalledTimes(4))
       const capped = await prewarmImage('p4')
       expect(capped.status).toBe(503)
       expect(capped.headers.get('retry-after')).toBe('1')
+      expect(mocks.fetchOrigin).toHaveBeenCalledTimes(4)
+
+      live.push(...['l0', 'l1', 'l2', 'l3'].map(requestImage))
+      await vi.waitFor(() => expect(mocks.write).toHaveBeenCalledTimes(8))
       expect(mocks.fetchOrigin).toHaveBeenCalledTimes(8)
 
       // Duplicates join in-flight work whichever priority started it.
@@ -258,6 +262,22 @@ describe('image transform concurrency', () => {
     } finally {
       writes.releaseAll()
       await Promise.all([...prewarms, ...live, ...pending])
+    }
+  })
+
+  it('releases the last background slot after an origin failure', async () => {
+    const writes = holdCacheWrites()
+    const prewarms = ['p0', 'p1', 'p2'].map(prewarmImage)
+    try {
+      await vi.waitFor(() => expect(mocks.write).toHaveBeenCalledTimes(3))
+      mocks.fetchOrigin.mockRejectedValueOnce(new Error('offline'))
+      expect((await prewarmImage('missing')).ok).toBe(false)
+      mocks.write.mockResolvedValueOnce(undefined)
+      expect((await prewarmImage('replacement')).status).toBe(204)
+      expect(mocks.fetchOrigin).toHaveBeenCalledTimes(5)
+    } finally {
+      writes.releaseAll()
+      await Promise.all(prewarms)
     }
   })
 

@@ -155,9 +155,6 @@ async function runTransform(
     cacheKey: string
   },
 ) {
-  if (input.background) {
-    activeBackground++
-  }
   if (active < MAX_ACTIVE_TRANSFORMS) {
     active++
   } else {
@@ -177,6 +174,9 @@ async function runTransform(
       }, MAX_WAIT_MS)
       waiting.add(start)
     })
+  }
+  if (input.background) {
+    activeBackground++
   }
   try {
     const result = await renderTransform(input)

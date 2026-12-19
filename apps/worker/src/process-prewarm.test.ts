@@ -52,6 +52,8 @@ describe('createPrewarmProcessor', () => {
     [1, '1', 1],
     [2, '7', 7],
     [4, '1', 8],
+    [5, '1', 16],
+    [8, '1', 128],
   ] as const)('defers a busy transform on start %i', async (attemptsStarted, retry, delay) => {
     vi.useFakeTimers()
     vi.setSystemTime(1_700_000_000_000)
@@ -76,7 +78,7 @@ describe('createPrewarmProcessor', () => {
 
   it.each([
     [503, '', 1],
-    [503, '1', 5],
+    [503, '1', 9],
     [503, '-1', 1],
     [503, '99999', 1],
     [500, '1', 1],
