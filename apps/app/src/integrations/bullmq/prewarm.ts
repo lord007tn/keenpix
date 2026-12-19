@@ -9,7 +9,7 @@ import { env } from '@/env/server'
 import { errorContext, logger } from '@/lib/logger/logger'
 
 const connection = createQueueProducerConnection(env.KEENPIX_QUEUE_URL)
-const queue = createPrewarmQueue(connection)
+const queue = createPrewarmQueue(connection, env.KEENPIX_QUEUE_PREFIX)
 let connectionErrorLogged = false
 
 function logConnectionError(error: unknown) {

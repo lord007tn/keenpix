@@ -10,6 +10,25 @@ BullMQ uses `KEENPIX_QUEUE_URL`, normally `redis://dragonfly:6379`. The queue co
 
 Dragonfly is Redis-compatible and is the default queue backend in Compose. It snapshots its data volume every five minutes.
 
+### Shared Dragonfly with hashtag locking
+
+For a new queue on a Dragonfly server that uses hashtag locking, set the same
+`KEENPIX_QUEUE_PREFIX` on both the app and worker. Choose a different tag for
+each installation. For example, a staging installation can use the following setting.
+
+```dotenv
+KEENPIX_QUEUE_PREFIX="{keenpix-staging}"
+```
+
+Use 1 to 80 letters, digits, underscores or hyphens inside the braces.
+The app, worker, readiness checks and Workbench all use this queue.
+The setting does not change image cache keys.
+
+Leave this unset for the default `bull` prefix. Changing the prefix selects a
+different queue. Existing jobs stay in their original queue. Before switching,
+stop new submissions and drain pending and delayed work with the original worker.
+Retain the previous settings for access to its job history.
+
 ## Image cache
 
 `@keenpix/cache` exposes the `KeenpixTierCoordinator`. Its production read

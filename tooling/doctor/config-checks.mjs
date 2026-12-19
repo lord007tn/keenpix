@@ -7,6 +7,7 @@ const emailPattern = /^[^\s@]+@[^\s@]+$/
 const bundledMaxioPattern = /^https?:\/\/maxio(:\d+)?\/?$/
 const portPattern = /^\d+$/
 const positiveIntegerPattern = /^[1-9]\d*$/
+const queuePrefixPattern = /^\{[A-Za-z0-9_-]{1,80}\}$/
 const serviceLinePattern = /^ {2}([A-Za-z0-9_.-]+):\s*$/gm
 const cloudModePattern = /KEENPIX_MODE:\s*cloud/
 
@@ -62,6 +63,7 @@ const composeInputs = [
   'KEENPIX_CACHE_S3_SECRET_ACCESS_KEY',
   'KEENPIX_DOCS_PORT',
   'KEENPIX_PORT',
+  'KEENPIX_QUEUE_PREFIX',
   'KEENPIX_WORKBENCH_PASSWORD',
   'KEENPIX_WORKBENCH_USERNAME',
   'KEENPIX_WORKER_CONCURRENCY',
@@ -417,6 +419,15 @@ export function checkEnvironment(env, shell) {
       'env.avif-effort',
       'The transform service cannot start with this KEENPIX_AVIF_EFFORT.',
       'Choose an integer from 0 to 3 or remove the setting for the default of 3.',
+    )
+  }
+  const prefix = read('KEENPIX_QUEUE_PREFIX')
+  if (prefix.state === 'set' && !queuePrefixPattern.test(prefix.value)) {
+    add(
+      'error',
+      'env.queue-prefix',
+      'KEENPIX_QUEUE_PREFIX must be a single hash tag.',
+      'Use the same tag such as {keenpix} on the app and worker, or leave both unset for the default queue.',
     )
   }
   const concurrency = read('KEENPIX_WORKER_CONCURRENCY')
