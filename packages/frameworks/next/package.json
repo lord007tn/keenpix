@@ -1,6 +1,6 @@
 {
   "name": "@keenpix/next",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "description": "Keenpix loader and image helpers for Next.js.",
   "homepage": "https://keenpix.com",
   "repository": {

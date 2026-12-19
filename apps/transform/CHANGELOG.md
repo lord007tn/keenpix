@@ -1,5 +1,14 @@
 # @keenpix/transform-app
 
+## 0.7.2
+
+### Patch Changes
+
+- Share concurrent source and watermark downloads across variants in one project. Keep separate cache entries and expose download joins on the health endpoint.
+- Updated dependencies
+  - @keenpix/transform@0.0.8
+  - @keenpix/cache@0.0.8
+
 ## 0.7.1
 
 ### Patch Changes

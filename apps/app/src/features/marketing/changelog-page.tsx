@@ -79,7 +79,7 @@ function renderInline(text: string) {
         </strong>
       ) : (
         <code
-          className="rounded bg-muted px-1 py-0.5 font-mono text-[0.85em]"
+          className="rounded bg-muted px-1 py-0.5 font-mono text-[0.85em] [overflow-wrap:anywhere]"
           key={match.index}
         >
           {match[1]}
