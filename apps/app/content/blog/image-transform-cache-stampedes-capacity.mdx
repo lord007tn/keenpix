@@ -48,7 +48,7 @@ Each transform process handles cache hits, duplicate requests and new work separ
 - The Sharp wrapper sets `sharp.concurrency(1)`, limiting libvips to one worker thread per image. Sharp documents that some codec libraries, including AVIF encoders, can create additional threads independently.
 - `KEENPIX_WORKER_CONCURRENCY` controls durable prewarm jobs. It does not bound normal synchronous HTTP image transforms.
 
-Each process runs at most eight distinct transforms. Prewarming and stale refreshes together can occupy up to four of those slots. A live request for a new variant can wait behind other work for up to 2.5 seconds. The queue holds 32 distinct variants. Once the queue fills or the wait expires, the service returns `503` with `Retry-After: 1`. The deadline covers the wait for a slot. Downloading and encoding take additional time.
+Each process runs at most eight distinct transforms. Prewarming and stale refreshes together can occupy up to four of those slots. A live request for a new variant can wait behind other work for up to 2.5 seconds. The queue holds 64 distinct variants. Once the queue fills or the wait expires, the service returns `503` with `Retry-After: 1`. The deadline covers the wait for a slot. Downloading and encoding take additional time.
 
 Two replicas can still miss shared storage and perform the same transform. If that happens often, measure the cost of duplicate fills before adding a shared lock at the edge.
 

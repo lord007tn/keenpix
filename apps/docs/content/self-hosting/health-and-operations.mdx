@@ -59,13 +59,30 @@ Check transform readiness first. A healthy process can still be busy. When a new
 image variant cannot get a slot, the image endpoint returns HTTP 503 with
 `Retry-After: 1`. Keep that response out of your CDN cache.
 
-Each transform process can download and render eight distinct variants at once. Up to 32 more
+Each transform process can download and render eight distinct variants at once. Up to 64 more
 live variants can wait for 2.5 seconds. Requests for the same variant share work.
 When live requests are waiting, up to four finished live images with output
 buffers of at most 1 MiB each can finish writing to cache while the next
 requests start. Requests for those images still share the pending write.
 Prewarming and stale refreshes together can occupy at most four active slots.
 They never enter the live queue.
+
+Check the private transform service's `/health` endpoint twice during a burst.
+The `capacity` object shows the number of active transforms, how many of those
+are background work, the number waiting and the number finishing cache writes
+in parallel. Its `totals` counters reset when the process restarts.
+
+| Counter | What an increase means |
+| --- | --- |
+| `queued` | Live variants entered the waiting queue. |
+| `rejected` | New live variants found the queue full and received an immediate 503. |
+| `expired` | Queued variants reached the 2.5-second deadline before they could start. |
+| `prewarmDeferred` | Prewarm requests were refused because the service was busy. |
+
+These counters count admission decisions. Multiple requests sharing a variant
+can receive the same error. If `expired` keeps rising, check origin latency,
+CPU and cache write times. A longer queue can absorb a brief spike, but when
+work stays slow it can make clients wait longer for the same 503.
 
 During a burst, the worker can defer a prewarm job up to eight times before
 ordinary failure retries begin. With a one-second retry hint, the delays double
