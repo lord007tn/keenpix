@@ -53,6 +53,23 @@ docker compose exec transform curl --fail --silent http://127.0.0.1:3002/health/
 docker compose exec worker node -e "fetch('http://127.0.0.1:3001/health/ready').then(r => { if (!r.ok) process.exit(1) })"
 ```
 
+## When image requests return 503
+
+Check transform readiness first. A healthy process can still be busy. When a new
+image variant cannot get a slot, the image endpoint returns HTTP 503 with
+`Retry-After: 1`. Keep that response out of your CDN cache.
+
+Each transform process can run eight distinct transforms at once. Up to 32 more
+live variants can wait for 2.5 seconds. Requests for the same variant share work.
+Prewarming and stale refreshes together can occupy at most four active slots.
+They never enter the live queue.
+
+During a burst, the worker can defer a prewarm job up to eight times before
+ordinary failure retries begin. With a one-second retry hint, the delays double
+from one to 128 seconds. Check the delayed and failed counts separately. If
+capacity errors persist, reduce `KEENPIX_WORKER_CONCURRENCY` and compare live
+image latency and error rates before increasing background traffic again.
+
 ## Workbench
 
 Workbench is hosted by `apps/worker` and shows queue state, jobs, retries, and failures. It uses HTTP basic auth from `KEENPIX_WORKBENCH_USERNAME` and `KEENPIX_WORKBENCH_PASSWORD`. Coolify generates credentials automatically.

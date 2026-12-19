@@ -8,7 +8,7 @@ All notable changes to Keenpix are documented here.
 - Preview a Next.js or Nuxt integration with `pnpm images:init`. Apply it to one image and undo the generated files if you change your mind.
 - Check rendered HTML against accepted warnings with `pnpm images:audit` and fail CI on new warnings.
 - Check local Compose settings and service readiness with `pnpm selfhost:doctor`.
-- Give bursts of image requests time to find a free transform slot and defer prewarming when the service is busy.
+- Reserve at least four of eight transform slots per process for live traffic and defer prewarming during bursts.
 - Tune AVIF encoding effort on the standalone transform service. The default stays at 3.
 
 ## [v0.4.0] - 2026-12-19

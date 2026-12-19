@@ -2,7 +2,7 @@
 title: "Stop cache stampedes in image transformation"
 description: Coalesce cold image transforms, serve stale safely, shed overload, and size CPU and memory capacity from measured service time and working sets.
 date: "2026-08-23"
-updated: "2026-09-03"
+updated: "2026-12-19"
 author: Raed Bahri
 language: en
 tags: [caching, capacity, operations]
@@ -37,20 +37,20 @@ fetch within byte/time limits → decode/transform → durable cache write → b
 
 The lock is per effective representation, while admission is global or tenant-partitioned. Mixing them is a common mistake. A thousand unique cold keys pass through a thousand independent locks and can still overload the host.
 
-## Observation: what Keenpix does today
+## How Keenpix handles a burst
 
-Verified from the public repository on August 23, 2026:
+Each transform process handles cache hits, duplicate requests and new work separately.
 
 - Keenpix checks memory, then Dragonfly when configured, then S3-compatible object storage; local development can use disk instead. Lower-tier hits are promoted upward, and writes go to the durable tier before hot tiers.
-- A stale internal entry is returned immediately. One background refresh starts when the current process has no refresh for that key.
+- A stale entry is returned immediately. A refresh starts only when the key has no work in progress and background capacity is available.
 - A missing key is stored in an in-process `Map` while fetch, transform, and cache write run. Other requests for the same hash await that promise instead of repeating the transform.
 - The key contains project id, source URL, and full effective transform options. Different widths, formats, qualities, crops, or watermark configuration are deliberately different work.
 - The Sharp wrapper sets `sharp.concurrency(1)`, limiting libvips to one worker thread per image. Sharp documents that some codec libraries, including AVIF encoders, can create additional threads independently.
 - `KEENPIX_WORKER_CONCURRENCY` controls durable prewarm jobs. It does not bound normal synchronous HTTP image transforms.
 
-The current single-flight map is process-local. Two transform replicas can both miss shared storage and perform the same transform. The current public HTTP transform path also has no application-level global semaphore or bounded wait queue. Health readiness can return `503` for failed dependencies, but that is not general overload shedding.
+Each process runs at most eight distinct transforms. Prewarming and stale refreshes together can occupy up to four of those slots. A live request for a new variant can wait behind other work for up to 2.5 seconds. The queue holds 32 distinct variants. Once the queue fills or the wait expires, the service returns `503` with `Retry-After: 1`. The deadline covers the wait for a slot. Downloading and encoding take additional time.
 
-Those are explicit product limits, not measured incidents. The recommendations below describe how an operator can add the missing outer/shared and admission boundaries without claiming that Keenpix already supplies them.
+Two replicas can still miss shared storage and perform the same transform. If that happens often, measure the cost of duplicate fills before adding a shared lock at the edge.
 
 ## Four different stampedes
 
@@ -256,7 +256,7 @@ Interactive browser image loads may not implement application retries at all; th
 
 ## Explicit limits and non-guarantees
 
-Keenpix currently coalesces identical requests and refreshes stale internal entries within a process. It does not currently promise a distributed single-flight lock, a configurable HTTP transform semaphore, or a universal `503` overload response. `KEENPIX_WORKER_CONCURRENCY` is limited to prewarm workers.
+The eight-slot limit and duplicate detection apply independently to each process. If you run three replicas, plan for up to 24 active transforms across the fleet. Changing `KEENPIX_WORKER_CONCURRENCY` affects the prewarm worker only.
 
 This guide provides no Keenpix throughput, latency, cache-hit, or memory guarantee. The safe slot count depends on sources, pixels, formats, effects, native libraries, hardware, container limits, and traffic mix. Use the [parameter reference](/docs/reference/parameters) and [input-security guide](/blog/secure-image-pipelines-ssrf-image-bombs) to bound the worst cases before load testing.
 
