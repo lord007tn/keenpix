@@ -92,6 +92,7 @@ export async function getDashboard(
     projects,
     stats: projectGrouped ? projectStats(projectGrouped) : {},
     kpis,
+    statusCounts: curSummary.statusCounts,
     series: timeSeriesFromBuckets(curBuckets, window),
     recentLogs,
     // Same per-request latency the Analytics page shows, so the shared Response

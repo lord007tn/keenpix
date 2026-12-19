@@ -242,6 +242,7 @@ function DashboardPage() {
         <DeliveryAdvice
           kpis={kpis}
           search={dashboardSearch}
+          statusCounts={data.statusCounts}
           summary={latencySummary}
         />
       ) : null}

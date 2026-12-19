@@ -41,6 +41,10 @@ export interface RollupSummaryAgg {
   successfulRequests: number
 }
 
+export interface OriginSummaryAgg extends RollupSummaryAgg {
+  statusCounts: { requests: number; status: number }[]
+}
+
 export function summarizeAgg(agg: RollupSummaryAgg) {
   const totalRequests = agg.requests
   const bandwidthOut = agg.bytesOut

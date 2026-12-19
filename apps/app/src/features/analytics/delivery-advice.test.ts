@@ -7,6 +7,7 @@ vi.mock('@tanstack/react-router', () => ({
   Link: ({ search }: { search: unknown }) => JSON.stringify(search),
 }))
 const baseline = {
+  statusCounts: [],
   search: { project: 'gallery', range: '24h' },
   summary: { failedRequests: 0, successfulDeliveries: 100 },
   kpis: {
@@ -38,4 +39,30 @@ it('skips comparison advice for tiny samples but still surfaces unsuccessful req
   )
   expect(html).toContain('Review response statuses')
   expect(html).not.toContain('Check cache reuse')
+})
+
+it('gives each status its own count, advice and scoped link, largest first', () => {
+  const html = renderToStaticMarkup(
+    createElement(DeliveryAdvice, {
+      ...baseline,
+      summary: { failedRequests: 1249, successfulDeliveries: 8751 },
+      statusCounts: [
+        { status: 502, requests: 14 },
+        { status: 503, requests: 1234 },
+        { status: 418, requests: 1 },
+        { status: 504, requests: 0 },
+        { status: 200, requests: 8751 },
+      ],
+    }),
+  ).replaceAll('&quot;', '"')
+  expect(html).toContain('503 · Image processing was busy · 1,234 requests')
+  expect(html).toContain('502 · Source images could not be used · 14 requests')
+  expect(html).toContain('418 · Unsuccessful responses · 1 request<')
+  expect(html.indexOf('503 ·')).toBeLessThan(html.indexOf('502 ·'))
+  expect(html).toContain('"project":"gallery","range":"24h","status":["502"]')
+  expect(html).toContain('"project":"gallery","range":"24h","status":["503"]')
+  expect(html).toContain('Verify the fix')
+  expect(html).not.toContain('504 ·')
+  expect(html).not.toContain('200 ·')
+  expect(html).not.toContain('Review response statuses')
 })
