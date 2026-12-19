@@ -100,12 +100,28 @@ node tooling/image-audit/cli.mjs page.html \
 
 | Exit code | Meaning |
 | --- | --- |
-| `0` | The audit finished. Without `--strict`, the report can still contain warnings. |
-| `1` | Strict mode found at least one warning. |
+| `0` | The audit finished and the selected check passed. The report can still contain warnings. |
+| `1` | Strict mode found a warning or the regression check found a new warning. |
 | `2` | An argument or input file is invalid, or the audit could not finish. |
 
 Info findings never fail strict mode. A page with no Keenpix images produces a warning,
 so an empty page shell does not pass a strict check.
+
+## Fail CI on new warnings
+
+Review the report before accepting existing findings. Write a baseline locally and commit the JSON file. Use a stable page name without customer information.
+
+```bash
+node tooling/image-audit/cli.mjs page.html --page home --write-baseline images.json
+```
+
+After building the same page in CI, compare against that file.
+
+```bash
+node tooling/image-audit/cli.mjs page.html --page home --baseline images.json --fail-on-new
+```
+
+The report separates new, recurring and fixed findings. Moving markup or rotating a signed query does not reset a finding. A different source path or an extra occurrence of a warning counts as new. All warnings count as new for an unrecognized page. Keep the baseline unchanged in CI and update it deliberately after reviewing fixes.
 
 ## Options
 
@@ -117,6 +133,10 @@ so an empty page shell does not pass a strict check.
 | `--lcp <selector>` | Check that the first match is an eager, high-priority Keenpix image. Use the image you know is the Largest Contentful Paint element. |
 | `--format json` | Print one JSON object with `version`, `summary`, and `findings`. |
 | `--strict` | Exit with code `1` when there are warnings. |
+| `--page <name>` | Identify a page independently of its saved file path. |
+| `--write-baseline <file>` | Replace one page's accepted findings and preserve other pages. |
+| `--baseline <file>` | Compare findings with a saved baseline. |
+| `--fail-on-new` | Exit with code `1` for new warnings. Requires `--baseline`. |
 
 ## What it checks
 
@@ -131,8 +151,9 @@ so an empty page shell does not pass a strict check.
 - **Layout:** images without `width` and `height` attributes. This is info because CSS can
   also reserve the space.
 
-Reports identify images by position and line number. They do not print URLs, query
-values, project IDs, or file contents.
+Reports identify images by position and line number. JSON findings include a stable
+fingerprint. Baselines store page names, codes, severities, counts and fingerprints.
+The tool omits raw image URLs, query values, project IDs and HTML from the report.
 
 ## Limitations
 

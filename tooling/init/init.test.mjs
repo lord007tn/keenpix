@@ -352,6 +352,17 @@ test('undo keeps edited files, used files and neighbouring work', (t) => {
   assert.deepEqual(codes(runInit(nuxt, 'undo').conflicts), ['file-in-use'])
 })
 
+test('undo preserves the integration when it cannot check all references', (t) => {
+  const root = createFixture(t, nextApp)
+  runInit(root, 'apply', ...options)
+  writeFileSync(join(root, 'page.tsx'), ' '.repeat(1_000_001))
+  const before = snapshot(root)
+  const result = runInit(root, 'undo')
+  assert.equal(result.exitCode, 1)
+  assert.deepEqual(codes(result.conflicts), ['incomplete-scan'])
+  assert.deepEqual(snapshot(root), before)
+})
+
 test('undo rejects a state file that names other paths', (t) => {
   const sha256 = '0'.repeat(64)
   for (const state of [

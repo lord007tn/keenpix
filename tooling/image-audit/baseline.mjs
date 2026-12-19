@@ -33,7 +33,7 @@ export function readBaseline(value) {
   if (!(isObject(value) && value.version === 1 && isObject(value.pages))) {
     return
   }
-  const pages = {}
+  const pages = []
   for (const [page, entry] of Object.entries(value.pages)) {
     if (
       !(
@@ -45,16 +45,19 @@ export function readBaseline(value) {
     ) {
       return
     }
-    pages[page] = {
-      issues: entry.issues.map(({ code, count, fingerprint, severity }) => ({
-        code,
-        count,
-        fingerprint,
-        severity,
-      })),
-    }
+    pages.push([
+      page,
+      {
+        issues: entry.issues.map(({ code, count, fingerprint, severity }) => ({
+          code,
+          count,
+          fingerprint,
+          severity,
+        })),
+      },
+    ])
   }
-  return { pages, version: 1 }
+  return { pages: Object.fromEntries(pages), version: 1 }
 }
 
 function countIssues(findings) {
@@ -99,12 +102,14 @@ export function compareBaseline(baseline, page, findings) {
     ]),
   )
   const seen = new Map()
-  const statuses = findings.map(({ fingerprint }) => {
+  const statuses = findings.map(({ fingerprint, code, severity }) => {
+    const prior = accepted.get(fingerprint)
+    if (prior?.severity !== severity || prior.code !== code) {
+      return 'new'
+    }
     const count = (seen.get(fingerprint) ?? 0) + 1
     seen.set(fingerprint, count)
-    return count <= (accepted.get(fingerprint)?.count ?? 0)
-      ? 'recurring'
-      : 'new'
+    return count <= prior.count ? 'recurring' : 'new'
   })
   const fixed = [...accepted.values()].flatMap((issue) => {
     const count = issue.count - (seen.get(issue.fingerprint) ?? 0)

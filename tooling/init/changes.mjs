@@ -100,10 +100,10 @@ export function undoChanges(root) {
         message: `${file.path} is still referenced. Remove its imports and provider registration first.`,
       })
     } else if (!references.complete) {
-      risks.push({
+      conflicts.push({
         code: 'incomplete-scan',
         message:
-          'Some files were not scanned for references. Run your build to confirm.',
+          'Some source files could not be checked for references. Review them before removing the integration.',
       })
     }
   }

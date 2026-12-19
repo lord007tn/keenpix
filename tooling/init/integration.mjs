@@ -66,7 +66,7 @@ ${usesDefineProvider ? '' : 'export '}const getImage: typeof keenpix.getImage = 
 ${usesDefineProvider ? '\nexport default defineProvider({ getImage })\n' : ''}`
 }
 
-export function getIntegrationPath(project) {
+function getIntegrationPath(project) {
   if (project.framework === 'nuxt') {
     // A root-level path never changes how Nuxt 4 picks between app/ and the root.
     return 'providers/keenpix.ts'

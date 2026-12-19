@@ -69,7 +69,8 @@ addresses are noted as a risk without their names.
   past 10,000 source files are not scanned.
 - The generated files target managed delivery. For self-hosting or signed URLs,
   follow the framework guides in `apps/docs/content/frameworks/`.
-- `undo` finds references by path text. Run your build after you undo.
+- `undo` searches for references by path text and stops if it cannot read all
+  in-scope files. Check dynamic imports yourself and run your build after undo.
 
 ## Test
 

@@ -3,6 +3,7 @@
   "icon": "Boxes",
   "pages": [
     "index",
+    "init",
     "catalog",
     "image-audit",
     "responsive-presets",

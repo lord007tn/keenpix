@@ -1,4 +1,11 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import {
+  existsSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { basename, isAbsolute, relative, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
 import { auditHtml } from './audit.mjs'
@@ -192,10 +199,16 @@ function loadBaseline(path, allowMissing) {
 }
 
 function saveBaseline(path, baseline) {
+  const temporary = `${path}.${randomUUID()}.tmp`
   try {
-    writeFileSync(path, `${JSON.stringify(baseline, null, 2)}\n`)
+    writeFileSync(temporary, `${JSON.stringify(baseline, null, 2)}\n`, {
+      flag: 'wx',
+    })
+    renameSync(temporary, path)
   } catch {
     throw new InputError('Cannot write the baseline file.')
+  } finally {
+    rmSync(temporary, { force: true })
   }
 }
 

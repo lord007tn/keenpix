@@ -306,6 +306,27 @@ test('fingerprints follow the image, not its line, position, or query', () => {
   assert.notEqual(other.fingerprint, first.fingerprint)
 })
 
+test('an accepted info finding cannot silence a warning', () => {
+  const findings = auditHtml(unsized('hero')).findings
+  const accepted = findings.map((finding) => ({ ...finding, severity: 'info' }))
+  const baseline = updateBaseline(emptyBaseline(), 'home', accepted)
+  assert.equal(
+    compareBaseline(baseline, 'home', findings).comparison.newWarnings,
+    1,
+  )
+})
+
+test('baseline page names work even when they match object properties', () => {
+  const findings = auditHtml(unsized('hero')).findings
+  const baseline = updateBaseline(emptyBaseline(), '__proto__', findings)
+  const page = readBaseline(JSON.parse(JSON.stringify(baseline)))
+  assert.deepEqual(page, baseline)
+  assert.equal(
+    compareBaseline(page, 'index', findings).comparison.newWarnings,
+    1,
+  )
+})
+
 test('baseline comparison counts duplicates and fixed issues', () => {
   const accepted = auditHtml(unsized('hero') + unsized('team')).findings
   const baseline = updateBaseline(emptyBaseline(), 'home', accepted)
