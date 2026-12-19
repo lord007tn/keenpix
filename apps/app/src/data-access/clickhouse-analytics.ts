@@ -11,6 +11,7 @@ import type {
   CountryAgg,
   FormatAgg,
   HostAgg,
+  OriginSummaryAgg,
   ProjectAgg,
   RollupSummaryAgg,
 } from '@/helpers/analytics/rollup-shapers'
@@ -48,7 +49,7 @@ const LATENCY_SELECT = LATENCY_BUCKETS.map((bucket, index) => {
 }).join(',\n')
 
 function latencyCountsFrom(
-  row: Partial<Record<string, number>>,
+  row: Partial<LatencyBucketCounts>,
 ): LatencyBucketCounts {
   const counts = emptyLatencyBucketCounts()
   for (const bucket of LATENCY_BUCKETS) {
@@ -110,11 +111,17 @@ async function selectRows<T>(
 
 export async function aggregateRollupSummary(
   opts: WindowOpts,
-): Promise<RollupSummaryAgg> {
+): Promise<OriginSummaryAgg> {
   const { sql, params } = buildWhere(opts)
-  const rows = await selectRows<Record<string, number>>(
+  const [row] = await selectRows<
+    Omit<RollupSummaryAgg, 'latency'> &
+      LatencyBucketCounts & {
+        statusCounts: Record<string, number>
+      }
+  >(
     `SELECT
        count() AS requests,
+       sumMap(map(status, toUInt64(1))) AS statusCounts,
        countIf(status >= 200 AND status < 300) AS successfulRequests,
        countIf(status >= 200 AND status < 300 AND cached = 1) AS cachedRequests,
        countIf(status >= 200 AND status < 300 AND cached = 0) AS optimizedRequests,
@@ -127,17 +134,22 @@ export async function aggregateRollupSummary(
      WHERE ${sql}`,
     params,
   )
-  const row = rows[0] ?? {}
   return {
-    requests: Number(row.requests ?? 0),
-    cachedRequests: Number(row.cachedRequests ?? 0),
-    optimizedRequests: Number(row.optimizedRequests ?? 0),
-    successfulRequests: Number(row.successfulRequests ?? 0),
-    bytesIn: Number(row.bytesIn ?? 0),
-    bytesOut: Number(row.bytesOut ?? 0),
-    bytesSaved: Number(row.bytesSaved ?? 0),
-    latencyMsSum: Number(row.latencyMsSum ?? 0),
-    latency: latencyCountsFrom(row),
+    requests: Number(row?.requests ?? 0),
+    statusCounts: Object.entries(row?.statusCounts ?? {}).map(
+      ([status, requests]) => ({
+        status: Number(status),
+        requests: Number(requests),
+      }),
+    ),
+    cachedRequests: Number(row?.cachedRequests ?? 0),
+    optimizedRequests: Number(row?.optimizedRequests ?? 0),
+    successfulRequests: Number(row?.successfulRequests ?? 0),
+    bytesIn: Number(row?.bytesIn ?? 0),
+    bytesOut: Number(row?.bytesOut ?? 0),
+    bytesSaved: Number(row?.bytesSaved ?? 0),
+    latencyMsSum: Number(row?.latencyMsSum ?? 0),
+    latency: latencyCountsFrom(row ?? {}),
   }
 }
 

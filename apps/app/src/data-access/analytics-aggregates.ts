@@ -12,8 +12,8 @@ import type {
   CountryAgg,
   FormatAgg,
   HostAgg,
+  OriginSummaryAgg,
   ProjectAgg,
-  RollupSummaryAgg,
 } from '@/helpers/analytics/rollup-shapers'
 import { getAnalyticsStatusCodes } from '@/helpers/analytics/status-filters'
 import type { TopImageRow } from '@/shared/types'
@@ -91,7 +91,7 @@ function latencyCountsFrom(
 // One aggregate row → window totals + summed latency histogram.
 export async function aggregateRollupSummary(
   opts: WindowOpts,
-): Promise<RollupSummaryAgg> {
+): Promise<OriginSummaryAgg> {
   const rows = await prisma.analyticsRollupHourly.groupBy({
     by: ['status'],
     where: whereFor(opts),
@@ -137,6 +137,10 @@ export async function aggregateRollupSummary(
   )
   return {
     requests: _sum.requests ?? 0,
+    statusCounts: rows.map(({ status, _sum: totals }) => ({
+      status,
+      requests: totals.requests ?? 0,
+    })),
     cachedRequests: _sum.cachedRequests ?? 0,
     optimizedRequests: _sum.optimizedRequests ?? 0,
     successfulRequests: _sum.successfulRequests,
