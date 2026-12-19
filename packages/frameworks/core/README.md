@@ -52,6 +52,11 @@ Reports have one of three types:
 - `lcp`: the page's Largest Contentful Paint, when it is a monitored image and the
   browser supports the measurement. It is reported when the page is hidden.
 
+To learn which images moved unexpectedly, pass an optional `onLayoutShift`
+callback alongside `onReport`. Each event includes one score and the images
+that moved. The browser can identify affected images without knowing what
+caused the movement.
+
 Set `selector` to monitor fewer images, such as `img[data-keenpix-label]`. A
 `data-keenpix-label="product-hero"` attribute adds a name to the report. Do not put
 user data in labels.
