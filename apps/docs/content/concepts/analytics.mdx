@@ -12,13 +12,30 @@ range returns a handful of pre-summed rows and stays fast.
 
 Overview and Analytics keep the previous numbers visible with a _Refreshing…_
 indicator when you change the range within a project. Switching to an uncached
-project shows a loading state until its own numbers arrive.
+project shows a loading state until its own numbers arrive. When you apply,
+change or clear a status filter, Analytics also waits for matching results
+before displaying paths for a new selection.
 
 Both pages default to 24h. PostgreSQL analytics include hourly buckets whose
 start falls inside the selected range. At 12:30 UTC, the 24h view starts with
 yesterday's 13:00 bucket and includes today's hour so far. The first partial
 hour is omitted from the rankings and the other cards. ClickHouse filters
 individual requests by timestamp.
+
+## Find the images behind an error
+
+In **Overview → Delivery checks**, choose **View 502 requests** (or another
+error code). Analytics keeps the selected project and time window. Filtering
+by a single 4xx or 5xx code also opens **Affected images** at the top.
+
+Start with **Requests** to see which paths failed most often. The count above
+the list shows how many matching requests the displayed rows cover. **Copy
+paths** copies the displayed hostname and path pairs, one per line. Rows
+without a usable hostname or path are skipped. Use your site's original image
+URLs to test a fix. The list omits query strings and groups image variants.
+
+Earlier failures remain in the window after a fix. Check that a new request
+succeeds before concluding that the problem is resolved.
 
 ## What you get
 

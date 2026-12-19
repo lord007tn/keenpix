@@ -73,6 +73,8 @@ import {
 } from '@/shared/types'
 import { useProject } from '@/stores/project-context'
 
+const FAILURE_STATUS = /^[45]\d{2}$/
+
 const EMPTY_AVAILABLE = {
   countries: [],
   domains: [],
@@ -304,8 +306,7 @@ function AnalyticsPage() {
   const visibleTo = boundedWindow.range === 'custom' ? boundedWindow.to : to
   const advancedAnalytics =
     !cloud || (getPlan(billing?.plan)?.advancedAnalytics ?? false)
-  // Stale-while-revalidate: the previous window stays on screen while a new
-  // range/filter loads; `isRefreshing` drives the inline indicator.
+  // A background refresh keeps cached results visible with an indicator.
   const { data, isPending, isFetching, isError, refetch } = useAnalyticsQuery({
     ...search,
     ...boundedWindow,
@@ -554,9 +555,54 @@ function AnalyticsPage() {
     )
   }
 
+  const failureStatus =
+    status?.length === 1 && FAILURE_STATUS.test(status[0])
+      ? status[0]
+      : undefined
+  const imageBreakdown = (
+    <div className="grid gap-4 lg:grid-cols-2">
+      <TopImagesCard
+        failureStatus={failureStatus}
+        images={data.topImages}
+        imagesByBytes={data.topImagesByBytes}
+        key={failureStatus}
+        onMetricChange={setTopMetric}
+        topMetric={topMetric}
+        totalRequests={data.summary.totalRequests}
+        windowDescription={windowDescription}
+      />
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Traffic by country</CardTitle>
+          <CardDescription>
+            Requests by requester country · {windowDescription}
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {data.geo.length > 0 ? (
+            <BarList
+              barColor="var(--chart-3)"
+              data={data.geo.map((g) => ({
+                label: g.country,
+                value: g.requests,
+              }))}
+              valueFormat={(v) => `${compactNumber(v)} req`}
+            />
+          ) : (
+            <p className="py-6 text-center text-muted-foreground text-sm">
+              No requests in this window yet.
+            </p>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  )
+
   return (
     <div className="flex flex-col gap-6 p-6">
       {header}
+      {failureStatus ? imageBreakdown : null}
 
       {advancedAnalytics ? null : (
         <p className="text-muted-foreground text-sm">
@@ -712,41 +758,7 @@ function AnalyticsPage() {
           </CardContent>
         </Card>
 
-        <div className="grid gap-4 lg:grid-cols-2">
-          <TopImagesCard
-            images={
-              topMetric === 'bytes' ? data.topImagesByBytes : data.topImages
-            }
-            onMetricChange={setTopMetric}
-            topMetric={topMetric}
-            windowDescription={windowDescription}
-          />
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Traffic by country</CardTitle>
-              <CardDescription>
-                Requests by requester country · {windowDescription}
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              {data.geo.length > 0 ? (
-                <BarList
-                  barColor="var(--chart-3)"
-                  data={data.geo.map((g) => ({
-                    label: g.country,
-                    value: g.requests,
-                  }))}
-                  valueFormat={(v) => `${compactNumber(v)} req`}
-                />
-              ) : (
-                <p className="py-6 text-center text-muted-foreground text-sm">
-                  No requests in this window yet.
-                </p>
-              )}
-            </CardContent>
-          </Card>
-        </div>
+        {failureStatus ? null : imageBreakdown}
       </section>
 
       <section className="flex flex-col gap-3">

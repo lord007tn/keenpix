@@ -22,6 +22,51 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+it.each([
+  [undefined, '502', '24h'],
+  ['502', '503', '24h'],
+  ['502', '502', '7d'],
+  ['502', undefined, '24h'],
+] as const)('withholds %s results when loading %s for %s', async (from, to, range) => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const client = new QueryClient()
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  mocks.read
+    .mockResolvedValueOnce({ marker: 'earlier-path' })
+    .mockImplementation(() => new Promise(() => undefined))
+  function View({ status, period }: { status?: string; period: '24h' | '7d' }) {
+    const query = useAnalyticsQuery({
+      range: period,
+      status: status ? [status] : undefined,
+    })
+    return createElement(
+      'output',
+      null,
+      query.isPending ? 'Loading' : JSON.stringify(query.data),
+    )
+  }
+  const render = (status: string | undefined, period: '24h' | '7d') =>
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client },
+        createElement(View, { status, period }),
+      ),
+    )
+  try {
+    await act(async () => render(from, '24h'))
+    await vi.waitFor(() =>
+      expect(container.textContent).toContain('earlier-path'),
+    )
+    await act(async () => render(to, range))
+    expect(container.textContent).toBe('Loading')
+  } finally {
+    await act(async () => root.unmount())
+    client.clear()
+  }
+})
+
 for (const [name, useRead] of [
   ['overview', useDashboardQuery],
   ['analytics', useAnalyticsQuery],

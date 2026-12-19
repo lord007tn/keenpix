@@ -3,9 +3,8 @@ import { getAnalyticsFn } from '@/functions/analytics'
 import type { HistoricalAnalyticsRange } from '@/shared/types'
 
 // Analytics payload, fetched client-side with stale-while-revalidate.
-// Range/filter changes keep this project's previous data while the new window
-// loads. A project change shows the loading state until that project's data is
-// available; metrics from another project must not appear under its heading.
+// Never carry results across projects or into/out of a status investigation.
+// Otherwise a different set of paths could be copied under the new filters.
 export function useAnalyticsQuery(params: {
   country?: string[]
   domain?: string[]
@@ -31,8 +30,17 @@ export function useAnalyticsQuery(params: {
       params.to,
     ],
     queryFn: () => getAnalyticsFn({ data: params }),
-    placeholderData: (previousData, previousQuery) =>
-      previousQuery?.queryKey[2] === params.project ? previousData : undefined,
+    placeholderData: (previousData, previousQuery) => {
+      const previousStatus = previousQuery?.queryKey[8]
+      if (
+        previousQuery?.queryKey[2] !== params.project ||
+        params.status?.length ||
+        (Array.isArray(previousStatus) && previousStatus.length)
+      ) {
+        return
+      }
+      return previousData
+    },
     staleTime: 30_000,
   })
   return {
