@@ -16,7 +16,10 @@ import { Spinner } from '@/components/ui/spinner'
 import { AuditResult } from '@/features/audit/audit-result'
 import { SiteFooter, SiteHeader } from '@/features/blog/blog-chrome'
 import { createAuditReport } from '@/helpers/audit/create-audit-report'
-import { readImageAudit } from '@/helpers/audit/read-image-audit'
+import {
+  type ImageAuditResult,
+  readImageAudit,
+} from '@/helpers/audit/read-image-audit'
 import { cn } from '@/lib/cn/utils'
 
 const LOCAL_FALLBACK = 'or open a local Lighthouse report.'
@@ -25,7 +28,7 @@ const DEVICES = { mobile: 'Mobile', desktop: 'Desktop' }
 type Device = keyof typeof DEVICES
 type AuditRun = { source: Device | 'local' } & (
   | { status: 'pending' }
-  | { status: 'done'; audit: ReturnType<typeof readImageAudit> }
+  | { status: 'done'; audit: ImageAuditResult }
   | { status: 'error'; error: string }
 )
 
@@ -73,7 +76,7 @@ export function ImageAudit() {
         endpoint.searchParams.set('strategy', source)
         endpoint.searchParams.set('locale', 'en')
         let error = `Could not reach Google PageSpeed. Check your connection and retry, ${LOCAL_FALLBACK}`
-        let audit: ReturnType<typeof readImageAudit> | undefined
+        let audit: ImageAuditResult | undefined
         try {
           const response = await fetch(endpoint, {
             credentials: 'omit',
@@ -82,7 +85,7 @@ export function ImageAudit() {
           })
           if (response.ok) {
             error = `PageSpeed returned no usable image data for this run. Retry, ${LOCAL_FALLBACK}`
-            audit = readImageAudit(await response.json())
+            audit = readImageAudit(await response.json()).audit
           } else if (response.status === 429) {
             error = `Google’s public audit quota is full. Try later, ${LOCAL_FALLBACK}`
           } else {
@@ -160,22 +163,46 @@ export function ImageAudit() {
     )
   }
 
-  async function openReport(report: File) {
+  async function openReports(files: File[]) {
     const controller = new AbortController()
     request.current = controller
     setFormError('')
     setRuns([{ source: 'local', status: 'pending' }])
     results.current?.focus({ preventScroll: true })
-    let finished: AuditRun
+    let finished: AuditRun[]
     try {
-      if (report.size > 20 * 1024 * 1024) {
-        throw new Error('Choose a JSON report smaller than 20 MB.')
+      if (files.length > 2) {
+        throw new Error('Choose one report or a mobile and desktop pair.')
       }
-      finished = {
+      if (files.some((report) => report.size > 20 * 1024 * 1024)) {
+        throw new Error('Each JSON report must be 20 MB or smaller.')
+      }
+      // Read sequentially so two large raw JSON strings need not coexist.
+      const reports: ReturnType<typeof readImageAudit>[] = []
+      for (const report of files) {
+        reports.push(readImageAudit(JSON.parse(await report.text())))
+      }
+      if (reports.length === 2) {
+        const [first, second] = reports
+        if (
+          first.page !== second.page ||
+          !first.audit.device ||
+          !second.audit.device ||
+          first.audit.device === second.audit.device
+        ) {
+          throw new Error(
+            'Choose a mobile report and a desktop report for the same final page URL, or open one report at a time.',
+          )
+        }
+        if (first.audit.device === 'desktop') {
+          reports.reverse()
+        }
+      }
+      finished = reports.map(({ audit }) => ({
         source: 'local',
         status: 'done',
-        audit: readImageAudit(JSON.parse(await report.text())),
-      }
+        audit,
+      }))
     } catch (e) {
       let error = 'Could not read this file. Choose it again.'
       if (e instanceof SyntaxError) {
@@ -184,10 +211,10 @@ export function ImageAudit() {
       } else if (e instanceof Error && e.name === 'Error') {
         error = e.message
       }
-      finished = { source: 'local', status: 'error', error }
+      finished = [{ source: 'local', status: 'error', error }]
     }
     if (request.current === controller) {
-      setRuns([finished])
+      setRuns(finished)
     }
   }
 
@@ -227,6 +254,7 @@ export function ImageAudit() {
         <div className="mt-8 overflow-hidden rounded-xl border bg-card shadow-sm">
           <form
             className="space-y-3 p-5 sm:p-6"
+            noValidate
             onSubmit={(event) => {
               event.preventDefault()
               submitPage(new FormData(event.currentTarget))
@@ -294,8 +322,8 @@ export function ImageAudit() {
               <strong>Keep the audit local</strong>
               <p className="mt-1 text-muted-foreground">
                 In Chrome DevTools, run Lighthouse with Performance selected.
-                Save the report as JSON and open it here. The file stays in your
-                browser.
+                Save the JSON and open one report or a mobile and desktop pair
+                for the same page. Both files stay in your browser.
               </p>
               <details className="mt-2">
                 <summary className="cursor-pointer font-medium">
@@ -320,11 +348,12 @@ export function ImageAudit() {
             <input
               accept=".json,application/json"
               hidden
+              multiple
               onChange={(e) => {
-                const report = e.currentTarget.files?.[0]
+                const files = Array.from(e.currentTarget.files ?? [])
                 e.currentTarget.value = ''
-                if (report) {
-                  openReport(report)
+                if (files.length > 0) {
+                  openReports(files)
                 }
               }}
               ref={file}
@@ -336,7 +365,7 @@ export function ImageAudit() {
               variant="outline"
             >
               <FileJsonIcon />
-              Open JSON report
+              Open JSON reports
             </Button>
           </div>
         </div>
@@ -348,7 +377,7 @@ export function ImageAudit() {
         >
           <div className="space-y-2 text-sm" role="status">
             {labeledRuns.map((run) => (
-              <p className="flex items-start gap-2" key={run.source}>
+              <p className="flex items-start gap-2" key={run.label}>
                 {run.status === 'pending' ? (
                   <Spinner aria-hidden className="mt-0.5 shrink-0" />
                 ) : null}
@@ -409,8 +438,8 @@ export function ImageAudit() {
                   id="download-notice"
                 >
                   A Markdown checklist for your team, created in your browser.
-                  It includes host names and plain image file names, but leaves
-                  out page paths, image paths and query strings.
+                  It includes host names and image numbers. File names, paths,
+                  query strings and notes stay in this tab.
                 </p>
               )}
               <div
@@ -423,17 +452,20 @@ export function ImageAudit() {
                   run.audit ? (
                     <AuditResult
                       audit={run.audit}
-                      key={run.source}
-                      label={run.label}
+                      key={run.label}
+                      label={
+                        run.audit.device && run.source === 'local'
+                          ? DEVICES[run.audit.device]
+                          : run.label
+                      }
                     />
                   ) : null,
                 )}
               </div>
               <p className="mt-6 text-muted-foreground text-xs leading-relaxed">
-                Savings are Lighthouse estimates of bytes, not a predicted LCP
-                change. Actual savings depend on the delivered image and quality
-                settings. Page LCP was measured in one lab run and may be text
-                instead of an image.
+                Lighthouse estimates how many bytes you could save. The effect
+                on page speed depends on which images load first. The largest
+                visible element measured in the lab may be text or an image.
                 {runs.length > 1
                   ? ' Mobile and desktop are separate page loads. The same image can appear in both, so do not add their savings together.'
                   : null}

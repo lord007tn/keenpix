@@ -27,7 +27,7 @@ const report = {
 }
 describe('image audit', () => {
   it('ranks opportunity rows and excludes credentials, query strings, inline data and duplicate reason estimates', () => {
-    const audit = readImageAudit(report)
+    const { audit } = readImageAudit(report)
     expect(audit).toEqual({
       host: 'example.org',
       device: 'mobile',
@@ -50,14 +50,14 @@ describe('image audit', () => {
         },
       ],
     })
-    expect(readImageAudit({ lighthouseResult: report })).toEqual(audit)
+    expect(readImageAudit({ lighthouseResult: report }).audit).toEqual(audit)
   })
   it('distinguishes empty results from missing or failed measurements', () => {
     const empty = {
       ...report,
       audits: { 'image-delivery-insight': { details: { items: [] } } },
     }
-    expect(readImageAudit(empty).images).toHaveLength(0)
+    expect(readImageAudit(empty).audit.images).toHaveLength(0)
     for (const data of [
       {},
       null,

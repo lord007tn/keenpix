@@ -18,11 +18,11 @@ function createAudit(urls: string[], reason = 'Resize') {
         },
       },
     },
-  })
+  }).audit
 }
 
 describe('audit report', () => {
-  it('keeps plain file names and drops every other part of the URL', () => {
+  it('keeps ranked item numbers without exporting file names or arbitrary notes', () => {
     const report = createAuditReport(
       [
         {
@@ -34,24 +34,20 @@ describe('audit report', () => {
               'https://cdn.example.org/a%26token%3DSECRET.jpg',
               'https://cdn.example.org/t/SECRET',
               'data:image/png;base64,SECRET',
+              'https://cdn.example.org/SECRET.jpg',
             ],
-            'Too large, see https://cdn.example.org/car.jpg?token=SECRET\n# [x](y)',
+            'SECRET in free text, see https://cdn.example.org/car.jpg?token=SECRET\n# [x](y)',
           ),
         },
       ],
       '2026-12-19',
     )
     expect(report).not.toContain('SECRET')
-    expect(report).toContain(
-      '- [ ] #1 `car.jpg` on cdn.example.org: save up to an estimated 20.0 KB of 40.0 KB',
-    )
-    expect(report).toContain('#2 `van.png` on cdn.example.org')
-    expect(report).toContain('#3 Image on cdn.example.org (path hidden)')
-    expect(report).toContain('#4 Image on cdn.example.org (path hidden)')
+    expect(report).not.toContain('car.jpg')
+    expect(report).not.toContain('van.png')
+    expect(report).toContain('#1 cdn.example.org (Lighthouse item 1)')
+    expect(report).toContain('estimated savings of 20.0 KB from 40.0 KB')
     expect(report).toContain('#5 Embedded image')
-    expect(report).toContain(
-      '  - Too large, see (URL removed) \\# \\[x\\](y)\n',
-    )
     expect(report).toContain('- Measured page LCP (lab): 1.85 s')
     expect(report).not.toContain('do not add their savings')
   })

@@ -72,14 +72,17 @@ async function finish(device: string, status: number, body: unknown = {}) {
   })
 }
 
-async function openFile(content: string) {
+async function openFile(...contents: string[]) {
   const input = container.querySelector<HTMLInputElement>('input[type="file"]')
   if (!input) {
     throw new Error('Missing file picker')
   }
   Object.defineProperty(input, 'files', {
     configurable: true,
-    value: [{ size: content.length, text: async () => content }],
+    value: contents.map((content) => ({
+      size: content.length,
+      text: async () => content,
+    })),
   })
   await act(async () => {
     input.dispatchEvent(new Event('change', { bubbles: true }))
@@ -234,6 +237,47 @@ it('opens a local report without a network request and explains a bad file', asy
   expect(fetch).not.toHaveBeenCalled()
 })
 
+it('compares local reports for the same page in mobile-first order without fetching', async () => {
+  const mobile = {
+    ...createReport(10_240),
+    configSettings: { formFactor: 'mobile' },
+  }
+  const desktop = createReport(30_720)
+  await openFile(
+    JSON.stringify(desktop),
+    JSON.stringify({ lighthouseResult: mobile }),
+  )
+  expect(
+    [...container.querySelectorAll('dl')].map(
+      (list) => list.querySelector('dd')?.textContent,
+    ),
+  ).toEqual(['10.0 KB', '30.0 KB'])
+  expect(findButton('Download report')).toBeDefined()
+  expect(requests.size).toBe(0)
+})
+
+it('rejects unrelated or duplicate local runs without revealing the page or retaining previous results', async () => {
+  const report = createReport(10_240)
+  await openFile(JSON.stringify(report))
+  for (const other of [
+    report,
+    {
+      ...report,
+      configSettings: { formFactor: 'mobile' },
+      finalDisplayedUrl: 'https://example.org/?private=hidden',
+    },
+  ]) {
+    await openFile(JSON.stringify(report), JSON.stringify(other))
+    expect(container.textContent).toContain('same final page URL')
+    expect(container.textContent).not.toContain('private=hidden')
+    expect(findButton('Download report')).toBeUndefined()
+    expect(container.querySelectorAll('dl')).toHaveLength(0)
+  }
+  await openFile('{}', '{}', '{}')
+  expect(container.textContent).toContain('Choose one report')
+  expect(requests.size).toBe(0)
+})
+
 it('downloads the report from memory and releases it', async () => {
   const create = vi.fn((_: Blob) => 'blob:report')
   const revoke = vi.fn()
@@ -261,6 +305,7 @@ it('downloads the report from memory and releases it', async () => {
     reader.onload = () => resolve(reader.result)
     reader.readAsText(create.mock.calls[0][0])
   })
-  expect(text).toContain('#1 `car.jpg` on example.org')
+  expect(text).toContain('#1 example.org (Lighthouse item 1)')
+  expect(text).not.toContain('car.jpg')
   expect(text).toContain('## Desktop\n\nThis audit did not finish')
 })

@@ -1,13 +1,13 @@
 import { useId, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import type { readImageAudit } from '@/helpers/audit/read-image-audit'
+import type { ImageAuditResult } from '@/helpers/audit/read-image-audit'
 import { humanBytes } from '@/shared/format'
 
 export function AuditResult({
   audit,
   label,
 }: {
-  audit: ReturnType<typeof readImageAudit>
+  audit: ImageAuditResult
   label: string
 }) {
   const [limit, setLimit] = useState(10)
@@ -17,7 +17,7 @@ export function AuditResult({
       <h2 className="font-semibold text-xl" id={headingId}>
         {label}
       </h2>
-      <dl className="mt-3 grid @md:grid-cols-3 gap-4 rounded-xl border bg-muted/30 p-5">
+      <dl className="mt-3 grid @md:grid-cols-3 gap-3 rounded-xl border bg-muted/30 @md:p-5 p-4">
         {[
           ['Estimated image savings', humanBytes(audit.savings)],
           [
@@ -28,9 +28,14 @@ export function AuditResult({
           ],
           ['Flagged images', audit.images.length],
         ].map(([term, value]) => (
-          <div className="flex flex-col justify-between" key={term}>
+          <div
+            className="flex @md:flex-col items-baseline justify-between gap-x-3"
+            key={term}
+          >
             <dt className="text-muted-foreground text-sm">{term}</dt>
-            <dd className="font-semibold text-xl tracking-tight">{value}</dd>
+            <dd className="text-right font-semibold @md:text-xl text-lg tabular-nums tracking-tight">
+              {value}
+            </dd>
           </div>
         ))}
       </dl>
@@ -50,7 +55,7 @@ export function AuditResult({
                     {item.name}
                   </span>
                   <strong className="text-foreground text-sm">
-                    Save up to an estimated {humanBytes(item.savings)} of{' '}
+                    Estimated savings of {humanBytes(item.savings)} from{' '}
                     {humanBytes(item.bytes)}
                   </strong>
                 </div>

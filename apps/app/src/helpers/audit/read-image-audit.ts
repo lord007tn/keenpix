@@ -82,11 +82,18 @@ export function readImageAudit(input: unknown) {
       }
     })
     .sort((a, b) => b.savings - a.savings)
+  // Compare the full final URL locally, but keep it out of UI and export data.
+  const url = new URL(page)
   return {
-    host: new URL(page).hostname,
-    device: configSettings?.formFactor,
-    lcp: audits['largest-contentful-paint']?.numericValue,
-    images,
-    savings: images.reduce((sum, item) => sum + item.savings, 0),
+    page: url.href,
+    audit: {
+      host: url.hostname,
+      device: configSettings?.formFactor,
+      lcp: audits['largest-contentful-paint']?.numericValue,
+      images,
+      savings: images.reduce((sum, item) => sum + item.savings, 0),
+    },
   }
 }
+
+export type ImageAuditResult = ReturnType<typeof readImageAudit>['audit']
