@@ -17,6 +17,7 @@ const PUBLIC_PAGE_PREFIXES = [
   '/compare',
   '/developers',
   '/docs',
+  '/image-audit',
   '/image-cdn-cost-calculator',
   '/legal',
   '/methodology',

@@ -21,6 +21,7 @@ import {
   createCustomDomainAddonCheckoutFn,
   getBillingStateFn,
 } from '@/functions/billing'
+import { projectDelivery } from '@/helpers/billing/project-delivery'
 import { TRIAL } from '@/lib/billing/plans'
 import { humanBytes } from '@/shared/format'
 
@@ -151,6 +152,7 @@ function QuotaRow({
 // projection) plus the plan-limited resource counts. Saved bytes are analytics,
 // not billable usage, so they never enter this "no surprise bill" surface.
 function UsageCard({ data }: { data: BillingData }) {
+  const forecast = projectDelivery(data)
   const { usage } = data
   const hasPlan = data.plan !== null
   const complimentary = data.billingSource === 'admin_grant'
@@ -187,6 +189,18 @@ function UsageCard({ data }: { data: BillingData }) {
               value={pct}
             />
           )}
+          {forecast ? (
+            <p className="text-muted-foreground text-xs">
+              At your average daily pace, delivery would reach{' '}
+              {humanBytes(forecast.estimate)} by{' '}
+              {dayjs(data.currentPeriodEnd).format('MMM D')}
+              {forecast.excess > 0
+                ? `, about ${humanBytes(forecast.excess)} over the included amount`
+                : ''}
+              . Traffic changes and delayed usage reports can affect this
+              estimate.
+            </p>
+          ) : null}
           {over ? (
             <p className="text-destructive text-xs">
               {humanBytes(usage.overageBytes)} over your allowance

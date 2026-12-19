@@ -147,3 +147,22 @@ describe('changelog incident entry', () => {
     )
   })
 })
+
+describe('homepage image tools', () => {
+  it('links the live demo, the local own-image playground, and the image audit', () => {
+    const { document } = renderMarketingPage(null)
+    const hrefs = [...document.querySelectorAll('a')].map((link) =>
+      link.getAttribute('href'),
+    )
+
+    expect(document.querySelector('#demo')).not.toBeNull()
+    expect(
+      document.querySelector('#try-your-image input[type="file"]'),
+    ).not.toBeNull()
+    expect(hrefs).toContain('#try-your-image')
+    expect(hrefs).toContain('/image-audit')
+    expect(document.querySelector('#try-your-image')?.textContent).toContain(
+      'The file never leaves this device',
+    )
+  })
+})

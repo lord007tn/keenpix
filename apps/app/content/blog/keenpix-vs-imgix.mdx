@@ -2,7 +2,7 @@
 title: "imgix Credits Explained: Delivery and Storage Pricing"
 description: Learn how imgix credit packages combine managed media and delivery allowances, then compare the meter with Keenpix managed-delivery pricing.
 date: "2026-07-04"
-updated: "2026-08-31"
+updated: "2026-12-19"
 author: Raed Bahri
 competitor: imgix
 tags: [comparison, pricing, image-cdn]
@@ -21,7 +21,7 @@ Keenpix meters **optimized bytes delivered through managed cloud** and does not 
 | | Keenpix | imgix |
 | --- | --- | --- |
 | Billing unit | Keenpix managed delivery (GB) | Credit package with media and delivery allowances |
-| Transformations | Unlimited, free | Credit use varies by feature |
+| Transformations | Unlimited, no per-transform fee (delivered bytes are metered) | Credit use varies by feature |
 | Large image catalog | No origin-image count | Managed-media allowance applies |
 | Overage | One linear published rate | Plan-dependent |
 | Self-host option | Yes (open source, AGPL) | No |
@@ -29,9 +29,9 @@ Keenpix meters **optimized bytes delivered through managed cloud** and does not 
 
 *Re-verified August 31, 2026 against imgix's [current credit packages and costs](https://www.imgix.com/faq-categories/purchasing-credits-and-costs), [pricing page](https://www.imgix.com/pricing), and [credit consumption guide](https://www.imgix.com/credit-consumption). Published monthly packages run from $25 Starter (100 credits) through $500 Growth Plus (3,570 credits), with $75 Basic, $150 Midrange, and $300 Growth between them. Annual packages are about 17% lower. Transformation credit use varies by feature, so model the operations you actually call.*
 
-## Free, unlimited transforms
+## Unlimited transforms, no per-transform fee
 
-Both products give you a powerful URL-based transformation API — resize, crop, format conversion, quality, and more. The difference is the billing consequence: with Keenpix, **transformations never cost anything**, so building responsive `srcset` sets or adding modern AVIF/WebP variants has zero pricing impact.
+Both products give you a powerful URL-based transformation API — resize, crop, format conversion, quality, and more. The difference is the billing consequence: with Keenpix, **there is no separate per-transform fee**, so building responsive `srcset` sets or adding modern AVIF/WebP variants never adds a transformation charge. The variants you serve still count toward managed delivery by their delivered bytes, the same as any other response. Well-sized variants usually lower the bytes you deliver, but every variant is still metered when it is served.
 
 ## The self-host escape hatch
 

@@ -6,6 +6,7 @@ const PUBLIC_KNOWLEDGE_PATHS = new Set([
   '/changelog',
   '/compare',
   '/developers',
+  '/image-audit',
   '/image-cdn-cost-calculator',
   '/learn',
   '/legal/dpa',

@@ -11,5 +11,6 @@ it('renders a usable default image and URL without JavaScript and no invented re
   expect(html).toContain('aria-pressed="true"')
   expect(html).toContain('aria-live="polite"')
   expect(html).toContain('no account, allowlist, or billing')
+  expect(html).toContain('href="#try-your-image"')
   expect(html).not.toContain('% smaller')
 })
