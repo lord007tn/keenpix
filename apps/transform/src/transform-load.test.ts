@@ -3,21 +3,25 @@ import { createTransformApp } from './app'
 import { getTransformCapacity, handleTransformRequest } from './transform'
 
 const mocks = vi.hoisted(() => ({
+  buildKey: vi.fn(),
+  enqueue: vi.fn(),
   fetchOrigin: vi.fn(),
+  projectOptions: vi.fn(),
   read: vi.fn(),
   render: vi.fn(),
+  safeOrigin: vi.fn(),
   write: vi.fn(),
 }))
 
 vi.mock('@keenpix/transform', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@keenpix/transform')>()),
-  assertSafeOrigin: vi.fn(),
+  assertSafeOrigin: mocks.safeOrigin,
   fetchOriginImage: mocks.fetchOrigin,
   transformImage: mocks.render,
 }))
 vi.mock('@keenpix/cache', () => ({
   createTransformCache: () => ({
-    buildKey: (input: { url: string }) => input.url,
+    buildKey: mocks.buildKey,
     cacheControl: 'public',
     probe: async () => true,
     read: mocks.read,
@@ -25,7 +29,7 @@ vi.mock('@keenpix/cache', () => ({
   }),
 }))
 vi.mock('@keenpix/analytics', () => ({
-  createRequestEventBuffer: () => ({ enqueue: vi.fn(), flush: vi.fn() }),
+  createRequestEventBuffer: () => ({ enqueue: mocks.enqueue, flush: vi.fn() }),
 }))
 vi.mock('@keenpix/database/image-measurement', () => ({
   createImageMeasurementBuffer: () => ({
@@ -40,20 +44,25 @@ vi.mock('@keenpix/logger', () => ({
 vi.mock('@keenpix/database', () => ({ prisma: { $queryRaw: async () => [] } }))
 vi.mock('@keenpix/clickhouse', () => ({ pingClickhouse: vi.fn() }))
 vi.mock('./data-access', () => ({
-  getTransformProject: async () => ({
+  getTransformProject: async (id: string) => ({
     allowedOrigins: ['example.test'],
     autoFormat: true,
     defaultDpr: 1,
     defaultFit: 'cover',
     defaultQuality: 75,
-    id: 'project',
+    id,
     orgId: 'organization',
+    ...mocks.projectOptions(),
   }),
   orgCanServe: async () => true,
 }))
 vi.mock('./env', () => ({
   env: {
     KEENPIX_MODE: 'cloud',
+    KEENPIX_MAX_ORIGIN_BYTES: 10_000,
+    KEENPIX_MAX_WATERMARK_BYTES: 1000,
+    KEENPIX_MAX_DIMENSION: 4096,
+    KEENPIX_MAX_INPUT_PIXELS: 1_000_000,
     KEENPIX_APP_URL: 'https://keenpix.example',
     KEENPIX_WORKER_SECRET: 'test-worker',
   },
@@ -112,10 +121,143 @@ function holdCacheWrites() {
 describe('image transform concurrency', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    mocks.buildKey.mockImplementation(({ url }) => url)
+    mocks.safeOrigin.mockImplementation(async (src) => ({
+      url: new URL(src),
+      ip: '192.0.2.1',
+      family: 4,
+    }))
     mocks.fetchOrigin.mockResolvedValue(Buffer.from('origin'))
     mocks.render.mockResolvedValue({ data: Buffer.from('rendered') })
     mocks.read.mockResolvedValue(null)
     mocks.write.mockResolvedValue(undefined)
+  })
+
+  describe('overlapping variant downloads', () => {
+    const source = 'https://example.test/photo.jpg'
+    function variant(width: number, project = 'project', src = source) {
+      return handleTransformRequest(
+        new Request(
+          `https://transform.example.test/img/source?project=${project}&w=${width}&fmt=png`,
+        ),
+        src,
+      )
+    }
+
+    beforeEach(() => {
+      mocks.buildKey.mockImplementation((input) => JSON.stringify(input))
+      // Hold downloads through the current batch of requests.
+      mocks.fetchOrigin.mockImplementation(async () => {
+        await new Promise((resolve) => setImmediate(resolve))
+        return Buffer.from('origin')
+      })
+    })
+
+    it('downloads once, encodes each size and measures inbound bytes only once', async () => {
+      const before = getTransformCapacity().totals
+      mocks.render.mockImplementation((_buffer, options) => ({
+        data: Buffer.from(String(options.width)),
+      }))
+      const responses = await Promise.all([
+        variant(320),
+        variant(640),
+        variant(640),
+      ])
+      expect(await Promise.all(responses.map((r) => r.text()))).toEqual([
+        '320',
+        '640',
+        '640',
+      ])
+      expect(mocks.safeOrigin).toHaveBeenCalledTimes(2)
+      expect(mocks.fetchOrigin).toHaveBeenCalledTimes(1)
+      expect(mocks.write.mock.calls.map((call) => call[3])).toEqual([6, 6])
+      expect(
+        mocks.enqueue.mock.calls.map(([row]) => row.bytesIn).sort(),
+      ).toEqual([0, 0, 6])
+      expect(mocks.enqueue.mock.calls.map(([row]) => row.bytesSaved)).toEqual([
+        3, 3, 3,
+      ])
+      expect(getTransformCapacity().totals.sourceJoins).toBe(
+        before.sourceJoins + 1,
+      )
+      await variant(960)
+      expect(mocks.fetchOrigin).toHaveBeenCalledTimes(2)
+    })
+
+    it('produces the same PNGs as independent Sharp encodes', async () => {
+      const { transformImage } =
+        await vi.importActual<typeof import('@keenpix/transform')>(
+          '@keenpix/transform',
+        )
+      mocks.render.mockImplementation(transformImage)
+      const svg = Buffer.from(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400"><circle cx="160" cy="140" r="80" fill="green"/></svg>',
+      )
+      mocks.fetchOrigin.mockImplementation(async () => {
+        await new Promise((resolve) => setImmediate(resolve))
+        return svg
+      })
+      const sizes = [160, 320, 640]
+      const responses = await Promise.all(sizes.map((width) => variant(width)))
+      expect(mocks.fetchOrigin).toHaveBeenCalledTimes(1)
+      for (const [index, response] of responses.entries()) {
+        expect(response.headers.get('content-type')).toBe('image/png')
+        const png = Buffer.from(await response.arrayBuffer())
+        expect(png.readUInt32BE(16)).toBe(sizes[index])
+        const separate = await variant(sizes[index])
+        expect(png.equals(Buffer.from(await separate.arrayBuffer()))).toBe(true)
+      }
+      expect(mocks.fetchOrigin).toHaveBeenCalledTimes(4)
+    })
+
+    it('separates project, source query, resolved address and allowed origins', async () => {
+      mocks.safeOrigin.mockReturnValueOnce({
+        url: new URL(source),
+        ip: '192.0.2.2',
+        family: 4,
+      })
+      mocks.projectOptions.mockReturnValueOnce({}).mockReturnValueOnce({
+        allowedOrigins: ['example.test', 'other.example.test'],
+      })
+      const responses = await Promise.all([
+        variant(100),
+        variant(200),
+        variant(300),
+        variant(400, 'other'),
+        variant(500, 'project', `${source}?revision=2`),
+      ])
+      expect(responses.every((r) => r.ok)).toBe(true)
+      expect(mocks.fetchOrigin).toHaveBeenCalledTimes(5)
+    })
+
+    it('shares watermarks separately even when the source URL matches', async () => {
+      mocks.projectOptions.mockReturnValue({
+        watermarkEnabled: true,
+        watermarkUrl: source,
+      })
+      const before = getTransformCapacity().totals
+      const responses = await Promise.all([variant(320), variant(640)])
+      expect(responses.every((r) => r.ok)).toBe(true)
+      expect(
+        mocks.fetchOrigin.mock.calls.map((call) => call[2].maxBytes),
+      ).toEqual([10_000, 1000])
+      expect(getTransformCapacity().totals.watermarkJoins).toBe(
+        before.watermarkJoins + 1,
+      )
+    })
+
+    it('releases failed work so the next variant can retry immediately', async () => {
+      mocks.fetchOrigin.mockImplementationOnce(async () => {
+        await new Promise((resolve) => setImmediate(resolve))
+        throw new Error('offline')
+      })
+      const responses = await Promise.all([variant(320), variant(640)])
+      expect(responses.map((r) => r.status)).toEqual([500, 500])
+      expect(mocks.write).not.toHaveBeenCalled()
+      expect((await variant(640)).ok).toBe(true)
+      expect(mocks.fetchOrigin).toHaveBeenCalledTimes(2)
+      expect(getTransformCapacity().active).toBe(0)
+    })
   })
 
   it('absorbs bursts, coalesces waiting requests and rejects excess without fetching', async () => {

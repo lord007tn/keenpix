@@ -78,8 +78,11 @@ in parallel. Its `totals` counters reset when the process restarts.
 | `rejected` | New live variants found the queue full and received an immediate 503. |
 | `expired` | Queued variants reached the 2.5-second deadline before they could start. |
 | `prewarmDeferred` | Prewarm requests were refused because the service was busy. |
+| `sourceJoins` | A different variant joined a source download already in progress. |
+| `watermarkJoins` | A transform joined a watermark download already in progress. |
 
-These counters count admission decisions. Multiple requests sharing a variant
+Joins count shared downloads even if the download later fails. Each distinct
+variant still occupies a transform slot. Multiple requests sharing a variant
 can receive the same error. If `expired` keeps rising, check origin latency,
 CPU and cache write times. A longer queue can absorb a brief spike, but when
 work stays slow it can make clients wait longer for the same 503.

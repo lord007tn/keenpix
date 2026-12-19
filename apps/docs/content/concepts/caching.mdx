@@ -20,9 +20,15 @@ arrive while the first identical transform is still running share that same in-f
 work too.
 
 <Callout title="In-flight coalescing">
-  If many identical requests arrive during a cold cache (e.g. a popular image after a
-  deploy), Keenpix runs the fetch + encode **once** and shares the result, instead of
-  doing the same work N times.
+  Identical requests arriving together on one transform process share the same
+  download and encode. Different sizes and formats can also join a download
+  while it is in progress. For example, a 320px thumbnail and a 960px hero can
+  use one download and still produce two separately cached images.
+
+  Sharing requires the same project, source URL including its query, resolved
+  address and allowed origins. Watermarks share a separate download with their
+  own size limit. After a download completes or fails, a new uncached variant
+  fetches the source again.
 </Callout>
 
 ## CDN-friendly responses

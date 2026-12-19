@@ -14,6 +14,7 @@ import {
   type OutputFormat,
   optimizeSvgImage,
   parseTransformParams,
+  type SafeOrigin,
   TransformError,
   type TransformOptions,
   transformImage,
@@ -49,11 +50,14 @@ const capacityTotals = {
   expired: 0,
   rejected: 0,
   prewarmDeferred: 0,
+  sourceJoins: 0,
+  watermarkJoins: 0,
 }
 let active = 0
 let activeBackground = 0
 let overlappingWrites = 0
-const inflight = new Map<string, Promise<{ bytesIn: number; out: Buffer }>>()
+const inflight = new Map<string, ReturnType<typeof renderTransform>>()
+const downloads = new Map<string, Promise<Buffer>>()
 const LEADING_SLASHES_RE = /^\/+/
 
 const s3 =
@@ -98,28 +102,60 @@ function sourceHost(src: string) {
   }
 }
 
+// Each variant validates its own origin before joining. Redirects use the
+// initiating download's allowlist, so it must match too. Drop the entry as
+// soon as the fetch settles, before encoding or writing any variant.
+function downloadImage(
+  input: { projectId: string; allowedOrigins: string[] },
+  origin: SafeOrigin,
+  kind: 'source' | 'watermark',
+) {
+  const key = JSON.stringify([
+    input.projectId,
+    kind,
+    origin.url.href,
+    origin.ip,
+    input.allowedOrigins,
+  ])
+  const pending = downloads.get(key)
+  if (pending) {
+    if (kind === 'source') {
+      capacityTotals.sourceJoins++
+    } else {
+      capacityTotals.watermarkJoins++
+    }
+    return { pending, shared: true }
+  }
+  const work = fetchOriginImage(origin, input.allowedOrigins, {
+    maxBytes:
+      kind === 'source'
+        ? env.KEENPIX_MAX_ORIGIN_BYTES
+        : env.KEENPIX_MAX_WATERMARK_BYTES,
+    timeoutMs: env.KEENPIX_ORIGIN_TIMEOUT_MS,
+  }).finally(() => downloads.delete(key))
+  downloads.set(key, work)
+  return { pending: work, shared: false }
+}
+
 async function renderTransform(input: {
   allowedOrigins: string[]
   format: OutputFormat
+  projectId: string
   src: string
   transformOptions: TransformOptions
 }) {
   const origin = await assertSafeOrigin(input.src, input.allowedOrigins)
+  const download = downloadImage(input, origin, 'source')
   // Keep this slot until both downloads have settled, even if one fails.
   const [source, watermark] = await Promise.allSettled([
-    fetchOriginImage(origin, input.allowedOrigins, {
-      maxBytes: env.KEENPIX_MAX_ORIGIN_BYTES,
-      timeoutMs: env.KEENPIX_ORIGIN_TIMEOUT_MS,
-    }),
+    download.pending,
     input.transformOptions.watermark && input.format !== 'svg'
       ? assertSafeOrigin(
           input.transformOptions.watermark.url,
           input.allowedOrigins,
-        ).then((watermarkOrigin) =>
-          fetchOriginImage(watermarkOrigin, input.allowedOrigins, {
-            maxBytes: env.KEENPIX_MAX_WATERMARK_BYTES,
-            timeoutMs: env.KEENPIX_ORIGIN_TIMEOUT_MS,
-          }),
+        ).then(
+          (watermarkOrigin) =>
+            downloadImage(input, watermarkOrigin, 'watermark').pending,
         )
       : undefined,
   ])
@@ -142,7 +178,11 @@ async function renderTransform(input: {
               watermarkBytes: watermark.value,
             })
           ).data
-    return { bytesIn: originBytes.byteLength, out }
+    return {
+      bytesIn: download.shared ? 0 : originBytes.byteLength,
+      originalBytes: originBytes.byteLength,
+      out,
+    }
   } catch (error) {
     if (error instanceof TransformError) {
       throw error
@@ -234,7 +274,7 @@ async function runTransform(
       overlappingWrites++
     }
     await transformCache
-      .write(input.cacheKey, input.format, result.out, result.bytesIn)
+      .write(input.cacheKey, input.format, result.out, result.originalBytes)
       .catch((error) => logger.warn({ error }, 'cache write failed'))
     return result
   } finally {
@@ -289,7 +329,6 @@ async function readOrCreateTransform(
       ...result,
       bytesIn: 0,
       cached: false,
-      originalBytes: result.bytesIn,
     }
   }
   if (
@@ -306,7 +345,7 @@ async function readOrCreateTransform(
     throw new TransformError('Image transform is busy. Retry shortly.', 503)
   }
   const result = await createTransform({ ...input, background: input.prewarm })
-  return { ...result, cached: false, originalBytes: result.bytesIn }
+  return { ...result, cached: false }
 }
 
 export async function optimizeProjectImage(input: {
@@ -391,6 +430,7 @@ export async function optimizeProjectImage(input: {
     }
     const result = await readOrCreateTransform({
       allowedOrigins: project.allowedOrigins,
+      projectId: project.id,
       prewarm: input.trusted === true,
       cacheKey: transformCache.buildKey({
         projectId: project.id,
