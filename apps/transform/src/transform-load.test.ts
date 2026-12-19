@@ -5,6 +5,7 @@ import { handleTransformRequest } from './transform'
 const mocks = vi.hoisted(() => ({
   fetchOrigin: vi.fn(),
   read: vi.fn(),
+  render: vi.fn(),
   write: vi.fn(),
 }))
 
@@ -12,7 +13,7 @@ vi.mock('@keenpix/transform', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@keenpix/transform')>()),
   assertSafeOrigin: vi.fn(),
   fetchOriginImage: mocks.fetchOrigin,
-  transformImage: async () => ({ data: Buffer.from('rendered') }),
+  transformImage: mocks.render,
 }))
 vi.mock('@keenpix/cache', () => ({
   createTransformCache: () => ({
@@ -111,6 +112,7 @@ describe('image transform concurrency', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     mocks.fetchOrigin.mockResolvedValue(Buffer.from('origin'))
+    mocks.render.mockResolvedValue({ data: Buffer.from('rendered') })
     mocks.read.mockResolvedValue(null)
     mocks.write.mockResolvedValue(undefined)
   })
@@ -125,21 +127,61 @@ describe('image transform concurrency', () => {
       requestImage(String(i)),
     )
     try {
-      await vi.waitFor(() => expect(mocks.write).toHaveBeenCalledTimes(8))
+      // Four completed outputs can keep writing while their next waiters run.
+      await vi.waitFor(() => expect(mocks.write).toHaveBeenCalledTimes(12))
+      requests.push(...['40', '41', '42', '43'].map(requestImage))
       const duplicate = requestImage('39')
+      const writing = requestImage('0')
       const full = await requestImage('overflow')
       expect(full.status).toBe(503)
+      expect(full.headers.get('cache-control')).toBe('no-store')
       expect(full.headers.get('retry-after')).toBe('1')
       const prewarm = await prewarmImage('background')
       expect(prewarm.status).toBe(503)
       expect(prewarm.headers.get('retry-after')).toBe('1')
-      expect(mocks.fetchOrigin).toHaveBeenCalledTimes(8)
+      expect(mocks.fetchOrigin).toHaveBeenCalledTimes(12)
       release()
-      const responses = await Promise.all([...requests, duplicate])
+      const responses = await Promise.all([...requests, duplicate, writing])
       expect(responses.every((response) => response.status === 200)).toBe(true)
-      expect(mocks.fetchOrigin).toHaveBeenCalledTimes(40)
+      expect(mocks.fetchOrigin).toHaveBeenCalledTimes(44)
     } finally {
       release()
+      await Promise.all(requests)
+    }
+  })
+
+  it('keeps oversized outputs in their original slots until storage settles', async () => {
+    const writes = holdCacheWrites()
+    mocks.render.mockResolvedValue({ data: Buffer.alloc(1024 * 1024 + 1) })
+    const requests = Array.from({ length: 9 }, (_, i) =>
+      requestImage(String(i)),
+    )
+    try {
+      await vi.waitFor(() => expect(mocks.write).toHaveBeenCalledTimes(8))
+      expect(mocks.fetchOrigin).toHaveBeenCalledTimes(8)
+      writes.release('0')
+      await vi.waitFor(() => expect(mocks.write).toHaveBeenCalledTimes(9))
+    } finally {
+      writes.releaseAll()
+      await Promise.all(requests)
+    }
+  })
+
+  it('does not release a handed-off render slot twice when storage fails', async () => {
+    const writes = holdCacheWrites()
+    mocks.write.mockRejectedValueOnce(new Error('storage offline'))
+    const requests = Array.from({ length: 14 }, (_, i) =>
+      requestImage(String(i)),
+    )
+    try {
+      expect(await (await requests[0]).text()).toBe('rendered')
+      // One failed write, four overlapping writes and eight occupied slots.
+      await vi.waitFor(() => expect(mocks.write).toHaveBeenCalledTimes(13))
+      expect(mocks.fetchOrigin).toHaveBeenCalledTimes(13)
+      writes.release('7')
+      await vi.waitFor(() => expect(mocks.write).toHaveBeenCalledTimes(14))
+    } finally {
+      writes.releaseAll()
       await Promise.all(requests)
     }
   })

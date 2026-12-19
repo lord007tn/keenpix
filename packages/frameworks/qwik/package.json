@@ -1,6 +1,6 @@
 {
   "name": "@keenpix/qwik",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Serializable Keenpix image props and transformers for Qwik.",
   "keywords": [
     "keenpix",

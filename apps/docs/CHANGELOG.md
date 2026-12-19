@@ -1,5 +1,15 @@
 # @keenpix/docs
 
+## 0.6.0
+
+### Minor Changes
+
+- Compare two saved Lighthouse or PageSpeed reports offline and set CI limits for increases in estimated image waste and lab LCP.
+
+### Patch Changes
+
+- Explain the limits on concurrent rendering, cache writes and waiting requests.
+
 ## 0.5.0
 
 ### Minor Changes

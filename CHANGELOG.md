@@ -2,6 +2,14 @@
 
 All notable changes to Keenpix are documented here.
 
+## [v0.6.0] - 2026-12-19
+
+- Audit mobile and desktop together, retry each device independently and download a checklist that omits file names and image paths.
+- Compare two saved Lighthouse reports offline and check estimated image waste and lab LCP in CI.
+- Open analytics for an individual origin status with the project and date range preserved. See troubleshooting steps for that status.
+- Limit the homepage wait for the optional delivery count to 250 ms.
+- Start queued work while small images finish writing to cache. Keep busy responses out of HTTP caches.
+
 ## [v0.5.0] - 2026-12-19
 
 - Zoom and pan across the same image detail in the original and two browser encodes. Compare actual file sizes without uploading the image.

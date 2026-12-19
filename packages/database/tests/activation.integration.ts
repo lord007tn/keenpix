@@ -278,8 +278,8 @@ test('outbox processing atomically commits activation and billing, and retries a
   }
   await persistAnalyticsOutboxEvent(event, true)
   const window = {
-    from: dayjs().subtract(1, 'day').toDate(),
-    to: dayjs().add(1, 'minute').toDate(),
+    from: dayjs(observedAt).subtract(1, 'day').toDate(),
+    to: dayjs(observedAt).add(1, 'minute').toDate(),
   }
   assert.equal(
     (await getFirstImageActivationReadout(window))?.pendingCandidateEvents,
@@ -370,7 +370,7 @@ test('a pre-enrollment event in one batch cannot hide a later eligible event', a
       true,
     )
   }
-  await flushAccountingAndMeasurement(dayjs().add(1, 'minute').toDate())
+  await flushAccountingAndMeasurement(dayjs(earlier).add(1, 'minute').toDate())
   assert.equal(await prisma.requestLog.count(), 3)
   assert.equal(await prisma.projectFirstImageSuccess.count(), 1)
   assert.deepEqual(

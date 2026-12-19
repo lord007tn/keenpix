@@ -139,8 +139,82 @@ report, add `--format json > "image-audit-$(basename "$page").json"` and upload 
 files as an artifact. To refresh the baseline locally, run the same loop with
 `--write-baseline image-audit-baseline.json` instead of `--baseline` and `--fail-on-new`.
 
+## Compare two Lighthouse runs
+
+The CLI can also compare two saved Lighthouse JSON reports for one page, for example
+before and after an image change. This mode does not read HTML and cannot be combined
+with the HTML audit options. It reads local files only and never runs Lighthouse.
+The Node.js command below works from a clean checkout without installing dependencies.
+
+```bash
+node tooling/image-audit/cli.mjs \
+  --lighthouse-before before.json \
+  --lighthouse-after after.json \
+  --max-wasted-bytes-increase 20000 \
+  --max-lcp-increase-ms 250
+```
+
+Each file can be a Lighthouse report (`lighthouse --output json`) or a PageSpeed Insights
+API response, which wraps it in `lighthouseResult`. The comparison uses two values.
+
+| Value | Source in the report |
+| --- | --- |
+| Image delivery estimated savings, in bytes | `image-delivery-insight`: `details.overallSavingsBytes`, or the sum of `wastedBytes` over its rows |
+| Lab LCP, rounded to whole milliseconds per run | `largest-contentful-paint` → `numericValue` |
+
+Use the same final HTTP or HTTPS URL, Lighthouse version and device (`mobile` or
+`desktop`) in both reports. If either records a throttling method, the other
+must record the same method. Compare mobile and desktop separately.
+
+A value missing from a report is not treated as zero. An audit that is absent, errored,
+not applicable, or has a row without a readable `wastedBytes` is reported as not
+compared. It only fails the run when you set a limit for it.
+
+Without limits, the comparison only reports. A limit is the largest increase you accept,
+from 0 upward. A decrease always passes.
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | Passed, or no limit was set. |
+| `1` | A value grew by more than its limit. |
+| `2` | An argument or file is invalid, the reports do not share a final URL, device, or throttling method, a report has a runtime error, or a limit was set for a value missing from either report. Nothing is printed to stdout. |
+
+With `--format json`, a failed comparison might look like this.
+
+```json
+{
+  "device": "mobile",
+  "metrics": {
+    "imageDeliveryWastedBytes": {
+      "after": 130000,
+      "before": 100000,
+      "change": 30000,
+      "maxIncrease": 20000,
+      "status": "failed"
+    },
+    "lcpMs": {
+      "after": null,
+      "before": 2500,
+      "change": null,
+      "maxIncrease": null,
+      "status": "unavailable"
+    }
+  },
+  "version": 1
+}
+```
+
+`status` is `passed`, `failed`, `not-checked` (no limit set), or `unavailable` (missing
+from a report). Neither output contains the page URL, file names, or report contents.
+
 ## Limitations
 
+- The Lighthouse comparison reads two single lab runs. Lab LCP varies between runs, and
+  Lighthouse's default simulated throttling estimates it rather than measuring a real
+  visit. A change between two runs does not show what caused it, so choose limits with
+  room for that noise, or compare the median of several runs that you save yourself.
+- Image delivery savings are Lighthouse's estimate, which can change with the Lighthouse
+  version. Compare reports from the same version.
 - The baseline compares findings, not measured performance. It cannot see layout,
   network timing, or images added by scripts after the HTML was saved.
 - Page-level findings, such as `no-keenpix-images` or `too-many-high-priority`, have one
