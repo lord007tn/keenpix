@@ -384,6 +384,7 @@ Preview the setup before using `apply`. The audit requires repository dependenci
 | --- | --- |
 | [Preview a Next.js or Nuxt integration](tooling/init/README.md) | `pnpm images:init --cwd ../store` |
 | [Catch new image warnings in CI](tooling/image-audit/README.md) | `pnpm images:audit page.html --baseline images.json --fail-on-new` |
+| [Compare saved Lighthouse runs](tooling/image-audit/README.md#compare-two-lighthouse-runs) | `pnpm images:audit --lighthouse-before before.json --lighthouse-after after.json --max-lcp-increase-ms 250` |
 | [Check a self-hosted installation](tooling/doctor/README.md) | `pnpm selfhost:doctor --format json` |
 
 | Command | Does |

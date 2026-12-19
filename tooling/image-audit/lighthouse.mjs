@@ -1,6 +1,6 @@
 // Reads saved Lighthouse JSON, plain or wrapped in a PageSpeed Insights
 // response, and compares two runs of one page on one device. A value the
-// report does not contain stays undefined: it is never counted as zero.
+// report does not contain stays undefined.
 
 const devices = ['desktop', 'mobile']
 const unusableModes = ['error', 'manual', 'notApplicable']
@@ -58,6 +58,7 @@ export function readLighthouseRun(value) {
     !(
       isObject(report) &&
       typeof report.lighthouseVersion === 'string' &&
+      report.lighthouseVersion.trim() &&
       isObject(report.audits)
     )
   ) {
@@ -71,7 +72,13 @@ export function readLighthouseRun(value) {
     // Lighthouse before v7 writes NO_ERROR when a run succeeded.
     failed:
       isObject(report.runtimeError) && report.runtimeError.code !== 'NO_ERROR',
-    finalUrl: typeof finalUrl === 'string' && finalUrl ? finalUrl : undefined,
+    finalUrl:
+      typeof finalUrl === 'string' &&
+      URL.canParse(finalUrl) &&
+      ['http:', 'https:'].includes(new URL(finalUrl).protocol)
+        ? finalUrl
+        : undefined,
+    lighthouseVersion: report.lighthouseVersion,
     lcpMs: readAuditValue(
       report.audits['largest-contentful-paint'],
       (audit) => audit.numericValue,

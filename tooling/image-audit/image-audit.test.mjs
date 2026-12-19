@@ -467,6 +467,8 @@ const lighthouseReport = ({
   device = 'mobile',
   finalUrl = 'https://example.com/private?token=do-not-print',
   lcp = 2500.4,
+  lighthouseVersion = '12.8.0',
+  throttlingMethod = 'simulate',
   savings = [{ wastedBytes: 60_000 }, { wastedBytes: 40_000 }],
   wrap = false,
 } = {}) => {
@@ -485,9 +487,9 @@ const lighthouseReport = ({
   }
   const report = {
     audits,
-    configSettings: { formFactor: device, throttlingMethod: 'simulate' },
+    configSettings: { formFactor: device, throttlingMethod },
     finalDisplayedUrl: finalUrl,
-    lighthouseVersion: '12.8.0',
+    lighthouseVersion,
   }
   return wrap ? { id: finalUrl, lighthouseResult: report } : report
 }
@@ -555,6 +557,9 @@ test('CLI compares two Lighthouse runs with explicit limits', () => {
     save('desktop.json', { device: 'desktop' })
     save('other-url.json', { finalUrl: `https://example.com/${secret}/other` })
     save('no-lcp.json', { lcp: null })
+    save('other-version.json', { lighthouseVersion: '13.9.1' })
+    save('other-throttling.json', { throttlingMethod: 'devtools' })
+    save('invalid-url.json', { finalUrl: 'about:blank' })
     writeFileSync(join(directory, 'html.json'), `{"note": "${secret}"}`)
 
     const report = compare('before.json', 'after.json')
@@ -594,6 +599,9 @@ test('CLI compares two Lighthouse runs with explicit limits', () => {
       compare('no-lcp.json', 'after.json', '--max-lcp-increase-ms', '0'),
       compare('before.json', 'desktop.json'),
       compare('before.json', 'other-url.json'),
+      compare('before.json', 'other-version.json'),
+      compare('before.json', 'other-throttling.json'),
+      compare('invalid-url.json', 'invalid-url.json'),
       compare('before.json', 'html.json'),
       compare('before.json', 'missing.json'),
       compare('before.json', `https://example.com/?token=${secret}`),

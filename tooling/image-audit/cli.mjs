@@ -309,7 +309,11 @@ function readArguments() {
 }
 
 function readLighthouseFile(path, label) {
-  if (urlPattern.test(path)) {
+  if (
+    urlPattern.test(path) ||
+    path.startsWith('//') ||
+    path.startsWith('\\\\')
+  ) {
     throw new InputError(
       'URLs are not fetched. Pass saved Lighthouse JSON files.',
     )
@@ -330,7 +334,7 @@ function readLighthouseFile(path, label) {
   }
   if (!run.finalUrl) {
     throw new InputError(
-      `The ${label} Lighthouse report does not include its final URL.`,
+      `The ${label} Lighthouse report needs a valid final HTTP or HTTPS URL.`,
     )
   }
   return run
@@ -362,9 +366,7 @@ function formatLighthouseHuman({ device, metrics }) {
 
 function runLighthouse(positionals, values) {
   if (positionals.length) {
-    throw new InputError(
-      'Pass either one HTML file or two Lighthouse files, not both.',
-    )
+    throw new InputError('Choose one HTML file or two Lighthouse files.')
   }
   if (
     htmlOnlyOptions.some((option) => values[option] !== undefined) ||
@@ -395,11 +397,10 @@ function runLighthouse(positionals, values) {
   if (before.finalUrl !== after.finalUrl) {
     throw new InputError('The Lighthouse runs ended on different final URLs.')
   }
-  if (
-    before.throttling &&
-    after.throttling &&
-    before.throttling !== after.throttling
-  ) {
+  if (before.lighthouseVersion !== after.lighthouseVersion) {
+    throw new InputError('Compare runs from the same Lighthouse version.')
+  }
+  if (before.throttling !== after.throttling) {
     throw new InputError(
       'The Lighthouse runs used different throttling methods.',
     )

@@ -123,7 +123,29 @@ node tooling/image-audit/cli.mjs page.html --page home --baseline images.json --
 
 The report separates new, recurring and fixed findings. Moving markup or rotating a signed query does not reset a finding. A different source path or an extra occurrence of a warning counts as new. All warnings count as new for an unrecognized page. Keep the baseline unchanged in CI and update it deliberately after reviewing fixes.
 
-## Options
+## Compare saved Lighthouse reports
+
+To check how a change affects a page in the lab, save a Lighthouse JSON report
+before and after the change. PageSpeed Insights JSON responses also work.
+Use the same final URL, device, Lighthouse version and throttling method.
+Run mobile and desktop comparisons separately.
+
+```bash
+pnpm images:audit --lighthouse-before before.json --lighthouse-after after.json \
+  --max-wasted-bytes-increase 20000 --max-lcp-increase-ms 250
+```
+
+This example exits with code `1` if estimated image waste increases by more than
+20,000 bytes or lab Largest Contentful Paint increases by more than 250 ms.
+The tool rounds each LCP to the nearest millisecond. Leave out both limits to
+print changes only. Invalid pairs and missing metrics needed for a limit exit
+with code `2`. Missing measurements stay unknown.
+
+The comparison runs locally. Add `--format json` for CI. The output omits
+URLs and filenames. A single pair of lab runs can vary, so repeat the test
+before attributing a regression to your change.
+
+## HTML audit options
 
 | Option | Use |
 | --- | --- |
@@ -155,7 +177,7 @@ Reports identify images by position and line number. JSON findings include a sta
 fingerprint. Baselines store page names, codes, severities, counts and fingerprints.
 The tool omits raw image URLs, query values, project IDs and HTML from the report.
 
-## Limitations
+## HTML audit limitations
 
 - The tool reads markup only. It does not know the rendered CSS size, the visible images,
   or the Largest Contentful Paint element. Use Lighthouse or browser tools for those.

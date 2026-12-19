@@ -154,16 +154,16 @@ node tooling/image-audit/cli.mjs \
 ```
 
 Each file can be a Lighthouse report (`lighthouse --output json`) or a PageSpeed Insights
-API response, which wraps it in `lighthouseResult`. Two values are compared:
+API response, which wraps it in `lighthouseResult`. The comparison uses two values.
 
 | Value | Source in the report |
 | --- | --- |
 | Image delivery estimated savings, in bytes | `image-delivery-insight`: `details.overallSavingsBytes`, or the sum of `wastedBytes` over its rows |
-| Lab LCP, in milliseconds | `largest-contentful-paint`: `numericValue` |
+| Lab LCP, rounded to whole milliseconds per run | `largest-contentful-paint` → `numericValue` |
 
-Both reports must have the same final URL and the same device (`mobile` or `desktop`).
-If they also record a throttling method, it must match. Compare mobile and desktop in
-separate runs: values from different devices are never added together.
+Use the same final HTTP or HTTPS URL, Lighthouse version and device (`mobile` or
+`desktop`) in both reports. If either records a throttling method, the other
+must record the same method. Compare mobile and desktop separately.
 
 A value missing from a report is not treated as zero. An audit that is absent, errored,
 not applicable, or has a row without a readable `wastedBytes` is reported as not
@@ -178,7 +178,7 @@ from 0 upward. A decrease always passes.
 | `1` | A value grew by more than its limit. |
 | `2` | An argument or file is invalid, the reports do not share a final URL, device, or throttling method, a report has a runtime error, or a limit was set for a value missing from either report. Nothing is printed to stdout. |
 
-`--format json` prints:
+With `--format json`, a failed comparison might look like this.
 
 ```json
 {
