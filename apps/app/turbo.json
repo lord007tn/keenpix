@@ -2,7 +2,11 @@
   "$schema": "https://turborepo.org/schema.json",
   "extends": ["//"],
   "tasks": {
+    "test": {
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/CHANGELOG.md"]
+    },
     "build": {
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/CHANGELOG.md"],
       "env": [
         "VITE_GTM_CONTAINER_ID",
         "VITE_GA_MEASUREMENT_ID",

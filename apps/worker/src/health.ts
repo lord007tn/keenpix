@@ -1,8 +1,42 @@
 import dayjs from 'dayjs'
 
 const HEALTH_CHECK_TIMEOUT_MS = 2000
+const NO_PROGRESS_MS = 120_000
+
+// A live connection and Worker.isRunning() can both survive a stalled
+// consumer. Only count time when waiting jobs are eligible to start.
+export function createPrewarmProgress() {
+  let idleSince: number | undefined
+  return {
+    started() {
+      idleSince = undefined
+    },
+    stalled(
+      state: {
+        active: number
+        waiting: number
+        paused: boolean
+        rateLimitMs: number
+      },
+      now = performance.now(),
+    ) {
+      if (
+        state.active ||
+        !state.waiting ||
+        state.paused ||
+        state.rateLimitMs > 0
+      ) {
+        idleSince = undefined
+        return false
+      }
+      idleSince ??= now
+      return now - idleSince >= NO_PROGRESS_MS
+    },
+  }
+}
 
 interface WorkerHealthDependencies {
+  checkStalled: () => Promise<boolean>
   environment: string
   isShuttingDown: () => boolean
   isWorkerRunning: () => boolean
@@ -16,13 +50,16 @@ interface HealthComponent {
   status: 'healthy' | 'unhealthy'
 }
 
-async function checkQueue(pingQueue: () => Promise<string>) {
+async function checkQueue({
+  pingQueue,
+  checkStalled,
+}: WorkerHealthDependencies) {
   let timeout: NodeJS.Timeout | undefined
   const startedAt = performance.now()
 
   try {
-    const response = await Promise.race([
-      pingQueue(),
+    const [response, stalled] = await Promise.race([
+      Promise.all([pingQueue(), checkStalled()]),
       new Promise<never>((_, reject) => {
         timeout = setTimeout(
           () => reject(new Error('Health check timed out')),
@@ -32,6 +69,13 @@ async function checkQueue(pingQueue: () => Promise<string>) {
     ])
     if (response !== 'PONG') {
       throw new Error('Unexpected queue response')
+    }
+    if (stalled) {
+      return {
+        error:
+          'Prewarm jobs are waiting with no active consumer for two minutes',
+        status: 'unhealthy' as const,
+      }
     }
     return {
       latencyMs: Math.round(performance.now() - startedAt),
@@ -55,7 +99,7 @@ async function checkQueue(pingQueue: () => Promise<string>) {
 export async function getWorkerHealthDetails(
   dependencies: WorkerHealthDependencies,
 ) {
-  const queue = await checkQueue(dependencies.pingQueue)
+  const queue = await checkQueue(dependencies)
   const worker: HealthComponent =
     !dependencies.isShuttingDown() && dependencies.isWorkerRunning()
       ? { status: 'healthy' }

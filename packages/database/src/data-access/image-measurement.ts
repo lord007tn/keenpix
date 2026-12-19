@@ -25,7 +25,9 @@ export async function drainImageMeasurementOutbox() {
   >`
     WITH candidate AS (
       SELECT "id" FROM "ImageMeasurementOutbox"
-      WHERE "nextAttemptAt" <= CURRENT_TIMESTAMP AT TIME ZONE 'UTC'
+      -- Match the column's millisecond precision. A newly inserted default
+      -- can round up past an unrounded timestamp in the next transaction.
+      WHERE "nextAttemptAt" <= CURRENT_TIMESTAMP(3) AT TIME ZONE 'UTC'
       ORDER BY "nextAttemptAt", "createdAt", "id" LIMIT 1 FOR UPDATE SKIP LOCKED
     )
     UPDATE "ImageMeasurementOutbox" q SET "attempts" = q."attempts" + 1,

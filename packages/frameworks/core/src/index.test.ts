@@ -5,12 +5,98 @@ import {
   canonicalSignaturePayload,
   createImageAttributes,
   createManagedKeenpixConfig,
+  createResponsiveImage,
 } from './index'
 
 const config = {
   baseUrl: 'https://keenpix.example.com/',
   projectId: 'project_1',
 }
+
+describe('createResponsiveImage', () => {
+  const photo = {
+    src: 'https://assets.example/room.jpg',
+    alt: 'Room',
+    width: 2400,
+    height: 1600,
+  }
+
+  it('keeps priority preloads identical to the image and avoids double DPR scaling', () => {
+    const sizes = '(min-width: 768px) 50vw, 100vw'
+    const { img, preload } = createResponsiveImage(
+      createManagedKeenpixConfig('hotel'),
+      {
+        ...photo,
+        preset: 'hero',
+        priority: true,
+        sizes,
+        maxWidth: 1320,
+      },
+    )
+    expect(img).toMatchObject({
+      width: 1320,
+      height: 880,
+      sizes,
+      loading: 'eager',
+      fetchpriority: 'high',
+    })
+    expect(preload).toEqual({
+      as: 'image',
+      href: img.src,
+      imagesizes: sizes,
+      imagesrcset: img.srcset,
+      rel: 'preload',
+    })
+    for (const candidate of img.srcset.split(', ')) {
+      const [href, descriptor] = candidate.split(' ')
+      const url = new URL(href)
+      expect(url.pathname.startsWith('/p/hotel/img/')).toBe(true)
+      expect(url.searchParams.get('dpr')).toBe('1')
+      expect(url.searchParams.has('h')).toBe(false)
+      expect(url.searchParams.has('q')).toBe(false)
+      expect(descriptor).toBe(`${url.searchParams.get('w')}w`)
+      expect(Number(url.searchParams.get('w'))).toBeLessThanOrEqual(1320)
+    }
+    expect(img.srcset.endsWith(' 1320w')).toBe(true)
+  })
+
+  it('avoids enlarging small originals and keeps explicit quality', () => {
+    const { img, preload } = createResponsiveImage(config, {
+      ...photo,
+      width: 40,
+      height: 50,
+      preset: 'thumbnail',
+      quality: 90,
+    })
+    expect(img.srcset).toBe(`${img.src} 40w`)
+    expect(new URL(img.src).searchParams.get('q')).toBe('90')
+    expect(img).toMatchObject({
+      width: 40,
+      height: 50,
+      loading: 'lazy',
+      fetchpriority: 'auto',
+    })
+    expect(preload).toBeUndefined()
+  })
+
+  it('bounds card candidates independently of original photo size', () => {
+    const { img } = createResponsiveImage(config, { ...photo, preset: 'card' })
+    expect(img.srcset.endsWith(' 960w')).toBe(true)
+    expect(img.sizes).toBe('(max-width: 480px) 100vw, 480px')
+    expect(img.srcset).toContain(`${img.src} 480w`)
+  })
+
+  it.each([
+    { width: 0 },
+    { height: Number.NaN },
+    { maxWidth: -1 },
+    { quality: 29 },
+  ])('rejects invalid constraints %o', (invalid) => {
+    expect(() =>
+      createResponsiveImage(config, { ...photo, preset: 'card', ...invalid }),
+    ).toThrow(RangeError)
+  })
+})
 
 describe('buildImageUrl', () => {
   it('builds the self-hosted path form', () => {

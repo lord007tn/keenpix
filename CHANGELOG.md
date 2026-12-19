@@ -2,6 +2,15 @@
 
 All notable changes to Keenpix are documented here.
 
+## [v0.4.0] - 2026-12-19
+
+- Compare a local image in the browser, audit a Lighthouse report, and generate a responsive first embed from your project.
+- Use responsive presets and optional browser measurement with `@keenpix/core`. Plan prewarming from observed demand with `@keenpix/sdk`.
+- Check rendered HTML against intended prewarm settings with the repository CLI.
+- Review origin delivery changes, usage projections and first external image observations.
+- Bound transform work under memory pressure and correct Dragonfly snapshot retention.
+- Back up PostgreSQL and review the v0.4.0 upgrade notes under GitHub releases before updating a self-hosted installation.
+
 ## [v0.3.3] - 2026-10-30
 
 ### Fixed

@@ -1,0 +1,115 @@
+---
+title: Demand-based prewarm planner
+description: Turn your own aggregated image demand into a small, exact, reviewable prewarm plan with @keenpix/sdk.
+icon: Flame
+---
+
+The prewarm planner is an optional part of `@keenpix/sdk`. You give it counts of the image
+variants your users request. It creates a plan for the most-requested variants and keeps it
+within a limit that you set. Building the plan does not send any requests. Your code decides
+whether the plan is sent to the existing [prewarm API](/docs/reference/sdk-api).
+
+Use it on a server or in a job. It needs a management API key with write access only when you
+run the plan.
+
+## 1. Collect demand
+
+Count the requests for each variant in your own analytics or logs, such as CDN logs or a
+warehouse query. Each row is one exact variant:
+
+| Field     | Required | Meaning                                                        |
+| --------- | -------- | -------------------------------------------------------------- |
+| `source`  | yes      | Absolute `http(s)` origin URL, exactly as sent to Keenpix      |
+| `width`   | yes      | Integer from 1 to 5000                                         |
+| `format`  | yes      | `auto`, `avif`, `webp`, `jpeg`, or `png`                       |
+| `count`   | yes      | Requests observed for this variant, greater than 0             |
+| `quality` | no       | Integer from 30 to 100. Omit when requests used the default    |
+| `fit`     | no       | `cover`, `contain`, `fill`, or `inside`. Omit when not set     |
+| `dpr`     | no       | Integer from 1 to 3. Omit when requests did not set `dpr`      |
+
+Leave out a field only if your requests did not set it. A request with `q=75` and a request
+that uses the project's default quality are separate variants in the cache.
+
+## 2. Build a plan
+
+```ts
+import { planPrewarmFromDemand } from '@keenpix/sdk'
+
+const plan = planPrewarmFromDemand({
+  demand: rows, // your aggregated rows
+  maxVariants: 200, // required limit on the total number of variants
+  minCount: 10, // optional: ignore variants with fewer than 10 requests
+})
+```
+
+The same input always produces the same plan. The plan contains:
+
+- `requests`: the request bodies for `client.prewarm(projectId, body)`, with the
+  most-requested variants first.
+- `selected`: the variants in the plan, from highest to lowest count. The planner adds
+  together the counts of identical rows.
+- `overBudget`: valid variants that were left out because of `maxVariants`.
+- `skipped`: `{ index, reason }` for each row that was not used.
+- `variantCount`: the number of variants in the plan.
+
+### No guessed variants
+
+The prewarm API warms every combination of `sources` × `widths` × `formats` in a request.
+For this reason, each planned request has one format and only the widths that were requested
+for its sources. Sources share a request only if they need the same widths. The planner sets
+`formats` and `widths` explicitly, so the server defaults (`avif`/`webp` and five widths)
+are not used. A request stays within the API limits: 20 sources, 10 widths and 200 variants.
+
+The planner does not round, clamp or replace values. For example, a row with
+`width: 640.5`, `quality: 20` or `format: 'gif'` is skipped. It is not changed to a
+different variant.
+
+### Skip reasons
+
+`invalid-entry`, `invalid-count`, `invalid-source` (relative, malformed or non-HTTP),
+`sensitive-source`, `unsupported-format`, `unsupported-width`, `unsupported-quality`,
+`unsupported-fit`, `unsupported-dpr`, `below-min-count`.
+
+## 3. Review and run
+
+```ts
+import { createKeenpixClient, runPrewarmPlan } from '@keenpix/sdk'
+
+const keenpix = createKeenpixClient({ apiKey: process.env.KEENPIX_API_KEY!, baseUrl })
+
+console.table(plan.selected)
+if (plan.skipped.length) console.warn(plan.skipped)
+
+const run = await runPrewarmPlan(keenpix, projectId, plan)
+if (run.failed) {
+  console.error(run.failed.error) // for example, KeenpixApiError with status 429
+  // You can retry later with: { requests: [run.failed.request, ...run.remaining] }
+}
+```
+
+`runPrewarmPlan` sends the requests one at a time. It stops at the first error and returns the
+completed requests, the failed request and the requests that were not sent. It does not retry
+or run in the background. Your code decides when to run it and how often.
+
+## Privacy
+
+- Only the request fields `sources`, `widths`, `formats`, `quality`, `fit` and `dpr` are sent.
+  Counts, user details and other demand data stay in your process.
+- Skips are reported by row index and reason, without URLs. This keeps plan output safer to log.
+- The planner skips sources that contain credentials (`user:pass@`) or a query parameter that
+  looks like a token or signature. Examples are `token`, `sig`, `signature`, `exp`, `key`,
+  `auth`, `session` and `X-Amz-*`. Such URLs often expire, and they should not be stored in
+  prewarm jobs. Remove the signature before you include the source.
+- Aggregate the demand before you call the planner. Do not include user IDs or IP addresses.
+
+## Limitations
+
+- The planner warms only the variants in your demand data. It does not predict which variants
+  users will request.
+- `format: 'auto'` is warmed with the prewarm API's `auto` negotiation. Other `Accept`
+  headers can still result in a cache miss.
+- Source URLs are compared exactly as written. Normalize them before you aggregate the demand.
+- The planner does not read project settings. Variants that the project changes, for example
+  with `maxWidth`, are still requested as written.
+- Prewarm jobs are queued by the server. When `accepted: true` is returned, the job was
+  queued, but the variant might not be cached yet.

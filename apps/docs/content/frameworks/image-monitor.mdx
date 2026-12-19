@@ -1,0 +1,171 @@
+---
+title: Image monitor
+description: Measure image loads, errors, srcset selection, and Largest Contentful Paint in the browser with your visitor's consent.
+icon: Activity
+---
+
+The image monitor measures `<img>` elements in a real browser and passes the results to
+your callback. Use it to find slow, broken, or oversized images that a markup check cannot
+see.
+
+The monitor is off until you call it. Keenpix does not receive the reports. The monitor
+makes no network requests, sets no cookies, and stores nothing in the browser.
+
+## Install
+
+The monitor is part of `@keenpix/core`, version 0.4.0 or later. It has no dependencies and
+works with any framework, or with none.
+
+```bash
+pnpm add @keenpix/core
+```
+
+## Start after consent
+
+Start the monitor only after the visitor agrees, and stop it if they change their mind.
+Connect these two functions to your own consent tool:
+
+```ts
+import { startImageMonitor } from '@keenpix/core/monitor'
+
+let stopMonitor: (() => void) | undefined
+
+export function allowImageMonitoring() {
+  stopMonitor ??= startImageMonitor({
+    onReport: (report) => {
+      if (report.type === 'load' && report.oversized) {
+        console.warn('Oversized image', report)
+      }
+    },
+  })
+}
+
+export function withdrawImageMonitoring() {
+  stopMonitor?.()
+  stopMonitor = undefined
+}
+```
+
+Images that finished before the start are reported too. After you stop the monitor, your
+callback receives no more reports, including any that were waiting.
+
+The monitor does not check consent itself. You decide when to call it, and you are
+responsible for the data if you send reports to a server.
+
+### React
+
+Start the monitor in an effect and return the stop function:
+
+```tsx
+import { startImageMonitor, type ImageMonitorReport } from '@keenpix/core/monitor'
+import { useEffect } from 'react'
+
+export function useImageMonitor(
+  hasConsent: boolean,
+  onReport: (report: ImageMonitorReport) => void,
+) {
+  useEffect(() => {
+    if (hasConsent) {
+      return startImageMonitor({ onReport })
+    }
+  }, [hasConsent, onReport])
+}
+```
+
+Pass a stable `onReport` function, for example one defined outside the component. A new
+function on each render restarts the monitor and reports loaded images again.
+
+## Options
+
+| Option | Default | Use |
+| --- | --- | --- |
+| `onReport` | Required | Receives each report. |
+| `selector` | `img` | Choose which images to monitor, for example `img[data-keenpix-label]`. |
+| `root` | `document` | Monitor one element or an open shadow root. |
+| `oversizedRatio` | `2` | Set how many times wider than needed an image must be to count as oversized. |
+
+The default selector includes images that do not use Keenpix. Set `selector` if you want
+only Keenpix images.
+
+## Reports
+
+Every report has these fields:
+
+| Field | Meaning |
+| --- | --- |
+| `type` | `load`, `error`, or `lcp`. |
+| `imageId` | A number for the `<img>` element. It starts again with each monitor. |
+| `label` | The `data-keenpix-label` value, or `null`. |
+| `lazy` | Whether the image uses `loading="lazy"`. |
+
+Add a label to recognize an image in your reports:
+
+```html
+<img data-keenpix-label="product-hero" src="..." alt="..." />
+```
+
+Labels can contain up to 64 letters, numbers, hyphens, and underscores. Other values are
+reported as `null`. Do not put user names, account IDs, or other personal data in labels.
+
+### Load
+
+| Field | Meaning |
+| --- | --- |
+| `durationMs` | Request time measured by the browser, including queueing and redirects. |
+| `encodedBytes` | Compressed size, when the browser exposes it. |
+| `selection` | The candidate the browser chose: `source` (`src`, `srcset`, or `picture`), `width`, `density`, and `candidateCount`. |
+| `renderedWidth`, `renderedHeight` | Size on the page in CSS pixels, including padding. |
+| `devicePixelRatio` | Device pixels for each CSS pixel. |
+| `neededWidth` | Device pixels needed to fill the rendered box. |
+| `requestedWidth` | The chosen `w` descriptor, or the image's own width when there is none. |
+| `smallestSufficientWidth` | The smallest `w` candidate that covers `neededWidth`. |
+| `oversized` | Whether `requestedWidth` is at least `oversizedRatio` times `neededWidth`. |
+
+If `smallestSufficientWidth` is lower than `selection.width`, check the `sizes` attribute
+first. A value that is too large makes the browser choose a larger file than it needs.
+
+### Error
+
+An error report contains `durationMs` and `selection`. Browsers do not tell the page why an
+image failed, so there is no status code or reason.
+
+### Largest Contentful Paint
+
+| Field | Meaning |
+| --- | --- |
+| `timeMs` | Time from navigation, or from activation for a prerendered page. |
+| `area` | Visible area in CSS pixels, as measured by the browser. |
+
+The monitor sends one `lcp` report when the page is first hidden, and only if the final
+Largest Contentful Paint element is a monitored image. If `lazy` is `true`, remove
+`loading="lazy"` from that image.
+
+To send this report to your own server, use `navigator.sendBeacon` inside `onReport`. A
+normal request can be canceled while the page closes.
+
+## Privacy
+
+Reports never contain image URLs, page URLs, query values, project IDs, `alt` text, or file
+names. The monitor reads image URLs on the page to find the selected candidate and the
+browser's timing record. It does not pass them to your callback.
+
+Rendered sizes and the device pixel ratio still describe the visitor's device. Treat them
+as you treat other performance data, and send only the fields you need.
+
+## Limitations
+
+- **Null means unknown.** Do not count `null` as zero or as a pass.
+- **Timing:** `durationMs` is `null` when the browser has no new timing record, for example
+  when it reuses an image from memory. A cached image can have a very short time.
+- **File size:** `encodedBytes` is `null` for images on another origin unless that server
+  sends a `Timing-Allow-Origin` header. Managed Keenpix delivery does not send one today.
+- **Oversized checks:** a `w` descriptor is the width you asked for. If the source is
+  smaller, the real file has fewer pixels, so `oversized` can be a false alarm. The check is
+  skipped for hidden images, `object-fit: none`, and recognized SVG files.
+- **One measurement:** sizes are read when the image loads. Later layout changes and window
+  resizing are not reported.
+- **Largest Contentful Paint:** some browsers do not support it. It covers full page loads,
+  not client-side route changes. It is skipped if the page is hidden when the monitor
+  starts. If the page was hidden earlier, the time can be too long.
+- **Not covered:** CSS backgrounds, `data:` and `blob:` images, images that are not in the
+  document, iframes, and shadow roots that you do not pass as `root`.

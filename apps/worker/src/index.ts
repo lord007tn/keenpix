@@ -13,7 +13,7 @@ import {
 } from '@keenpix/logger'
 import packageJson from '../package.json' with { type: 'json' }
 import { env } from './env'
-import { getWorkerHealthDetails } from './health'
+import { createPrewarmProgress, getWorkerHealthDetails } from './health'
 import { createPrewarmProcessor } from './process-prewarm'
 import { createSystemRoutes } from './system-routes'
 
@@ -54,6 +54,8 @@ const worker = createPrewarmWorker(
     ),
 )
 const prewarmQueue = createPrewarmQueue(queueConnection)
+const progress = createPrewarmProgress()
+worker.on('active', progress.started)
 let shuttingDown = false
 
 const systemRoutes = createSystemRoutes({
@@ -63,6 +65,19 @@ const systemRoutes = createSystemRoutes({
       isShuttingDown: () => shuttingDown,
       isWorkerRunning: () => worker.isRunning(),
       pingQueue: () => workerConnection.ping(),
+      checkStalled: async () => {
+        const [counts, paused, rateLimitMs] = await Promise.all([
+          prewarmQueue.getJobCounts('active', 'waiting'),
+          prewarmQueue.isPaused(),
+          prewarmQueue.getRateLimitTtl(),
+        ])
+        return progress.stalled({
+          active: counts.active,
+          waiting: counts.waiting,
+          paused,
+          rateLimitMs,
+        })
+      },
     }),
   queue: prewarmQueue,
   workbenchAuth:
