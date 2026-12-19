@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { parseTransformParams } from '../../packages/transform/src/params.ts'
 import { parseSrcset } from './parse-srcset.mjs'
@@ -24,6 +25,19 @@ const knownFormats = new Set([
   'webp',
 ])
 const prewarmAutoAccept = 'image/avif,image/webp,image/*'
+const queryPattern = /[?#].*$/s
+
+// Names an element by the image it shows rather than its position, so edits
+// elsewhere keep its findings stable. Queries are dropped: signatures rotate.
+function anchorOf(element, set) {
+  const { image } = set.candidates[0]
+  const source = image.source ?? ''
+  const parsed = URL.parse(source)
+  const stableSource = parsed
+    ? `${parsed.protocol}//${parsed.host}${parsed.pathname}`
+    : source.replace(queryPattern, '')
+  return `${element.localName}\n${image.projectId ?? ''}\n${stableSource}`
+}
 
 function readKeenpixUrl(url, hosts) {
   const match = deliveryPathPattern.exec(url.pathname)
@@ -431,6 +445,20 @@ export function auditHtml(
   const imageElements = [...document.querySelectorAll('img')].filter(
     (element) => !element.closest('noscript'),
   )
+  const anchors = new Map()
+  const anchorFor = (element) => {
+    if (!element) {
+      return 'page'
+    }
+    if (!anchors.has(element)) {
+      const set = readSourceSet(element, hosts)
+      anchors.set(
+        element,
+        set.candidates.length ? anchorOf(element, set) : element.localName,
+      )
+    }
+    return anchors.get(element)
+  }
   const addFinding = (element, code, severity, message, fix) => {
     const image = imageElements.indexOf(element)
     const ownerImage =
@@ -439,6 +467,11 @@ export function auditHtml(
         : image
     findings.push({
       code,
+      // A one-way hash, so the report never contains the image source.
+      fingerprint: createHash('sha256')
+        .update(`${code}\n${anchorFor(element)}`)
+        .digest('hex')
+        .slice(0, 16),
       fix,
       image: ownerImage === -1 ? null : ownerImage + 1,
       line: element ? (dom.nodeLocation(element)?.startLine ?? null) : null,
@@ -481,6 +514,12 @@ export function auditHtml(
           ]
         : []
     })
+    for (const set of sets) {
+      anchors.set(set.owner, anchorOf(set.owner, set))
+    }
+    if (sets.length && !anchors.has(element)) {
+      anchors.set(element, anchorOf(element, sets[0]))
+    }
     return sets.length
       ? [
           {

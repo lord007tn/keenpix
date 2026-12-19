@@ -1,6 +1,14 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { basename, isAbsolute, relative, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
 import { auditHtml } from './audit.mjs'
+import {
+  compareBaseline,
+  emptyBaseline,
+  pagePattern,
+  readBaseline,
+  updateBaseline,
+} from './baseline.mjs'
 
 const usage = `Usage: node tooling/image-audit/cli.mjs <rendered.html> [options]
 
@@ -11,7 +19,14 @@ Options:
   --lcp <selector>   CSS selector for the main visible img
   --format <type>    human (default) or json
   --strict           Exit 1 when there are warnings
+  --baseline <file>  Compare findings with an accepted baseline
+  --fail-on-new      Exit 1 when a warning is not in the baseline
+  --write-baseline <file>
+                     Accept this page's current findings into a baseline file
+  --page <id>        Stable page name in the baseline (default: the HTML path)
   --help             Show this help
+
+Exit codes: 0 passed, 1 check failed, 2 invalid input.
 `
 
 const prewarmFormats = ['auto', 'avif', 'webp', 'jpeg', 'png']
@@ -146,18 +161,89 @@ function readProject(path) {
   }
 }
 
+function readPage(value, htmlPath) {
+  let page = value
+  if (page === undefined) {
+    // CI checkouts differ in absolute path, so use the path from the cwd.
+    page = relative(process.cwd(), resolve(htmlPath)).split(sep).join('/')
+    if (!page || page.startsWith('..') || isAbsolute(page)) {
+      page = basename(htmlPath)
+    }
+  }
+  if (!pagePattern.test(page)) {
+    throw new InputError(
+      'The page name must be 1 to 200 letters, digits, spaces, or . _ - / characters. Set one with --page.',
+    )
+  }
+  return page
+}
+
+function loadBaseline(path, allowMissing) {
+  if (allowMissing && !existsSync(path)) {
+    return emptyBaseline()
+  }
+  const baseline = readBaseline(readJsonObject(path, 'baseline'))
+  if (!baseline) {
+    throw new InputError(
+      'The baseline file is not a valid image audit baseline.',
+    )
+  }
+  return baseline
+}
+
+function saveBaseline(path, baseline) {
+  try {
+    writeFileSync(path, `${JSON.stringify(baseline, null, 2)}\n`)
+  } catch {
+    throw new InputError('Cannot write the baseline file.')
+  }
+}
+
+function formatHuman(report, statuses, comparison) {
+  const { images, info, keenpixImages, warnings } = report.summary
+  const lines = report.findings.map(
+    ({ code, fix, image, line, message, severity }, index) => {
+      const location = [image && `image ${image}`, line && `line ${line}`]
+        .filter(Boolean)
+        .join(', ')
+      const status = statuses ? ` [${statuses[index]}]` : ''
+      return `${severity.toUpperCase()} ${code}${location ? ` (${location})` : ''}${status}\n  ${message}\n  Fix: ${fix}\n`
+    },
+  )
+  if (comparison) {
+    for (const { code, count, severity } of comparison.fixedIssues) {
+      lines.push(
+        `FIXED ${severity.toUpperCase()} ${code}${count > 1 ? ` (${count} times)` : ''}\n`,
+      )
+    }
+  }
+  lines.push(
+    `Checked ${keenpixImages} Keenpix images out of ${images} images: ${warnings} warnings, ${info} info.`,
+  )
+  if (comparison) {
+    lines.push(
+      `Baseline page ${comparison.page}${comparison.pageInBaseline ? '' : ' (not in baseline)'}: ${comparison.new} new (${comparison.newWarnings} warnings), ${comparison.recurring} recurring, ${comparison.fixed} fixed.`,
+    )
+  }
+  return `${lines.join('\n')}\n`
+}
+
 function readArguments() {
   try {
     return parseArgs({
       allowPositionals: true,
       options: {
+        baseline: { type: 'string' },
+        'fail-on-new': { type: 'boolean' },
         format: { default: 'human', type: 'string' },
         help: { type: 'boolean' },
         host: { default: [], multiple: true, type: 'string' },
         lcp: { type: 'string' },
+        page: { type: 'string' },
         prewarm: { type: 'string' },
         project: { type: 'string' },
         strict: { type: 'boolean' },
+        'write-baseline': { type: 'string' },
       },
     })
   } catch {
@@ -178,6 +264,17 @@ function run() {
     throw new InputError('URLs are not fetched. Pass a saved HTML file.')
   }
   readChoice(values.format, ['human', 'json'], '--format')
+  if (values['fail-on-new'] && !values.baseline) {
+    throw new InputError('--fail-on-new needs --baseline.')
+  }
+  const tracksBaseline = values.baseline || values['write-baseline']
+  const page = tracksBaseline
+    ? readPage(values.page, positionals[0])
+    : undefined
+  // Read both baselines first, so invalid input never leaves a partial write.
+  const baseline = values.baseline && loadBaseline(values.baseline, false)
+  const target =
+    values['write-baseline'] && loadBaseline(values['write-baseline'], true)
 
   const options = {
     hosts: values.host.map((host) => host.toLowerCase()),
@@ -196,24 +293,36 @@ function run() {
     throw error
   }
 
-  if (values.format === 'json') {
-    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`)
-  } else {
-    const { images, info, keenpixImages, warnings } = report.summary
-    const lines = report.findings.map(
-      ({ code, fix, image, line, message, severity }) => {
-        const location = [image && `image ${image}`, line && `line ${line}`]
-          .filter(Boolean)
-          .join(', ')
-        return `${severity.toUpperCase()} ${code}${location ? ` (${location})` : ''}\n  ${message}\n  Fix: ${fix}\n`
-      },
+  const { comparison, statuses } = baseline
+    ? compareBaseline(baseline, page, report.findings)
+    : {}
+  if (target) {
+    saveBaseline(
+      values['write-baseline'],
+      updateBaseline(target, page, report.findings),
     )
-    lines.push(
-      `Checked ${keenpixImages} Keenpix images out of ${images} images: ${warnings} warnings, ${info} info.`,
-    )
-    process.stdout.write(`${lines.join('\n')}\n`)
   }
-  if (values.strict && report.summary.warnings) {
+
+  if (values.format === 'json') {
+    const output = comparison
+      ? {
+          version: report.version,
+          summary: report.summary,
+          baseline: comparison,
+          findings: report.findings.map((finding, index) => ({
+            ...finding,
+            status: statuses[index],
+          })),
+        }
+      : report
+    process.stdout.write(`${JSON.stringify(output, null, 2)}\n`)
+  } else {
+    process.stdout.write(formatHuman(report, statuses, comparison))
+  }
+  if (
+    (values.strict && report.summary.warnings) ||
+    (values['fail-on-new'] && comparison.newWarnings)
+  ) {
     process.exitCode = 1
   }
 }
