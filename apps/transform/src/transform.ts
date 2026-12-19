@@ -37,9 +37,13 @@ const measurement = createImageMeasurementBuffer(logger)
 const analytics = createRequestEventBuffer({ logger })
 const MAX_ACTIVE_TRANSFORMS = 8
 const MAX_WAITING_TRANSFORMS = 32
+// Prewarms and stale refreshes never wait and may hold only this many active
+// slots, so live requests always keep the rest of the capacity.
+const MAX_BACKGROUND_TRANSFORMS = 4
 const MAX_WAIT_MS = 2500
 const waiting = new Set<() => void>()
 let active = 0
+let activeBackground = 0
 const inflight = new Map<string, Promise<{ bytesIn: number; out: Buffer }>>()
 const LEADING_SLASHES_RE = /^\/+/
 
@@ -138,8 +142,18 @@ async function renderTransform(input: {
   }
 }
 
+function hasBackgroundCapacity() {
+  return (
+    active < MAX_ACTIVE_TRANSFORMS &&
+    activeBackground < MAX_BACKGROUND_TRANSFORMS
+  )
+}
+
 async function runTransform(
-  input: Parameters<typeof renderTransform>[0] & { cacheKey: string },
+  input: Parameters<typeof renderTransform>[0] & {
+    background: boolean
+    cacheKey: string
+  },
 ) {
   if (active < MAX_ACTIVE_TRANSFORMS) {
     active++
@@ -161,6 +175,9 @@ async function runTransform(
       waiting.add(start)
     })
   }
+  if (input.background) {
+    activeBackground++
+  }
   try {
     const result = await renderTransform(input)
     await transformCache
@@ -168,6 +185,9 @@ async function runTransform(
       .catch((error) => logger.warn({ error }, 'cache write failed'))
     return result
   } finally {
+    if (input.background) {
+      activeBackground--
+    }
     const next = waiting.values().next().value
     if (next) {
       next()
@@ -185,16 +205,18 @@ function createTransform(input: Parameters<typeof runTransform>[0]) {
 }
 
 async function readOrCreateTransform(
-  input: Parameters<typeof createTransform>[0] & { prewarm: boolean },
+  input: Omit<Parameters<typeof createTransform>[0], 'background'> & {
+    prewarm: boolean
+  },
 ) {
   const cached = await transformCache.read(input.cacheKey, input.format)
   if (cached) {
     if (
       cached.stale &&
-      active < MAX_ACTIVE_TRANSFORMS &&
+      hasBackgroundCapacity() &&
       !inflight.has(input.cacheKey)
     ) {
-      createTransform(input).catch((error) =>
+      createTransform({ ...input, background: true }).catch((error) =>
         logger.warn(
           { error, path: sourcePath(input.src) },
           'stale image refresh failed',
@@ -219,12 +241,14 @@ async function readOrCreateTransform(
     }
   }
   if (
-    active >= MAX_ACTIVE_TRANSFORMS &&
-    (input.prewarm || waiting.size >= MAX_WAITING_TRANSFORMS)
+    input.prewarm
+      ? !hasBackgroundCapacity()
+      : active >= MAX_ACTIVE_TRANSFORMS &&
+        waiting.size >= MAX_WAITING_TRANSFORMS
   ) {
     throw new TransformError('Image transform is busy. Retry shortly.', 503)
   }
-  const result = await createTransform(input)
+  const result = await createTransform({ ...input, background: input.prewarm })
   return { ...result, cached: false, originalBytes: result.bytesIn }
 }
 

@@ -10,6 +10,8 @@ type PrewarmJob = Pick<
   'attemptsStarted' | 'data' | 'moveToDelayed'
 >
 const RETRY_SECONDS = /^[1-9]\d?$/
+// At Retry-After: 1, give a busy service 255 seconds across eight deferrals.
+const MAX_CAPACITY_DEFERRALS = 8
 
 export function createPrewarmProcessor({
   transformUrl,
@@ -43,7 +45,7 @@ export function createPrewarmProcessor({
       if (
         response.status === 503 &&
         token &&
-        job.attemptsStarted <= 4 &&
+        job.attemptsStarted <= MAX_CAPACITY_DEFERRALS &&
         retry &&
         RETRY_SECONDS.test(retry)
       ) {
