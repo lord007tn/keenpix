@@ -249,6 +249,16 @@ test('entrypoint switches accept only the exact spellings the script checks', ()
   assert.deepEqual(ids(check(`${goodEnv}KEENPIX_RUN_SEED=no`), 'error'), [])
 })
 
+test('accepts tagged prewarm queues and rejects invalid prefixes without echoing them', () => {
+  assert.deepEqual(
+    ids(check(`${goodEnv}KEENPIX_QUEUE_PREFIX={shop_1-dev}`), 'error'),
+    [],
+  )
+  const findings = check(`${goodEnv}KEENPIX_QUEUE_PREFIX=customer-name`)
+  assert.deepEqual(ids(findings, 'error'), ['env.queue-prefix'])
+  assert.ok(!JSON.stringify(findings).includes('customer-name'))
+})
+
 test('startup settings that crash a service are errors', () => {
   const findings = check(`${goodEnv}
 KEENPIX_MODE=cloud

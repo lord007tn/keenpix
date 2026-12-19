@@ -2,14 +2,16 @@ import { createHash } from 'node:crypto'
 import { Queue } from 'bullmq'
 import type IORedis from 'ioredis'
 import {
+  getPrewarmQueuePrefix,
   PREWARM_JOB_NAME,
   PREWARM_QUEUE_NAME,
   type PrewarmTransformJob,
 } from '../jobs/prewarm'
 
-export function createPrewarmQueue(connection: IORedis) {
+export function createPrewarmQueue(connection: IORedis, prefix?: string) {
   return new Queue<PrewarmTransformJob>(PREWARM_QUEUE_NAME, {
     connection,
+    prefix: getPrewarmQueuePrefix(prefix),
     defaultJobOptions: {
       attempts: 3,
       backoff: { delay: 1000, type: 'exponential' },

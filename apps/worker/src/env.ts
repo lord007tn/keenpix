@@ -5,6 +5,7 @@ export const env = z
     KEENPIX_TRANSFORM_URL: z.url(),
     KEENPIX_LOG_DIR: z.string().min(1).optional(),
     KEENPIX_QUEUE_URL: z.url().default('redis://127.0.0.1:6379'),
+    KEENPIX_QUEUE_PREFIX: z.string().optional(),
     KEENPIX_WORKBENCH_PASSWORD: z.string().min(1).optional(),
     KEENPIX_WORKBENCH_USERNAME: z.string().min(1).optional(),
     KEENPIX_WORKER_CONCURRENCY: z.coerce.number().int().positive().default(4),

@@ -130,6 +130,7 @@ export const serverEnvSchema = {
   // Durable prewarm jobs use BullMQ with a Redis-compatible backend. Dragonfly
   // is bundled in Docker Compose; external Redis/Dragonfly URLs work unchanged.
   KEENPIX_QUEUE_URL: optionalUrlSchema.default('redis://127.0.0.1:6379'),
+  KEENPIX_QUEUE_PREFIX: z.string().optional(),
   KEENPIX_WORKER_CONCURRENCY: z.coerce.number().int().positive().default(4),
   KEENPIX_WORKER_SECRET: z.string().min(32).optional(),
   KEENPIX_SUPER_ADMIN_EMAIL: z.email().optional(),

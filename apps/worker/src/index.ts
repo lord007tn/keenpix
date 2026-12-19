@@ -52,8 +52,12 @@ const worker = createPrewarmWorker(
       },
       () => processPrewarm(job, token),
     ),
+  env.KEENPIX_QUEUE_PREFIX,
 )
-const prewarmQueue = createPrewarmQueue(queueConnection)
+const prewarmQueue = createPrewarmQueue(
+  queueConnection,
+  env.KEENPIX_QUEUE_PREFIX,
+)
 const progress = createPrewarmProgress()
 worker.on('active', progress.started)
 let shuttingDown = false
