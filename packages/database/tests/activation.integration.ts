@@ -68,6 +68,21 @@ async function createWorkspace(role = 'user') {
   return { orgId, projectId: project.id, userId }
 }
 
+// PostgreSQL rounds enrollment to milliseconds. Anchor boundary events to
+// that persisted instant even when the test runner's clock differs.
+async function enrollCustomer(orgId: string) {
+  await setOrganizationActivationClassification({
+    orgId,
+    classification: 'customer',
+  })
+  const { eligibleSince } =
+    await prisma.organizationActivationPolicy.findUniqueOrThrow({
+      where: { orgId },
+    })
+  assert.ok(eligibleSince)
+  return eligibleSince
+}
+
 test('unclassified, test and internal workspaces cannot record activation', async () => {
   const fixture = await createWorkspace()
   assert.equal(await recordProjectFirstImageSuccesses([fixture]), 0)
@@ -119,11 +134,7 @@ test('ordinary ownership is required and every platform operator role is exclude
 
 test('concurrent replicas and retries produce one idempotent observation', async () => {
   const fixture = await createWorkspace()
-  await setOrganizationActivationClassification({
-    ...fixture,
-    classification: 'customer',
-  })
-  const observedAt = dayjs().toDate()
+  const observedAt = await enrollCustomer(fixture.orgId)
   const results = await Promise.all(
     Array.from({ length: 24 }, () =>
       recordProjectFirstImageSuccesses([{ ...fixture, observedAt }]),
@@ -250,11 +261,7 @@ test('aggregate readout separates legacy history, prospective observations and u
 
 test('outbox processing atomically commits activation and billing, and retries after rollback', async () => {
   const fixture = await createWorkspace()
-  await setOrganizationActivationClassification({
-    ...fixture,
-    classification: 'customer',
-  })
-  const observedAt = dayjs().toDate()
+  const observedAt = await enrollCustomer(fixture.orgId)
   const event = {
     id: `event-${randomUUID()}`,
     ts: observedAt,
@@ -339,14 +346,10 @@ test('old outbox rows and observations before enrollment never create reconstruc
 
 test('a pre-enrollment event in one batch cannot hide a later eligible event', async () => {
   const fixture = await createWorkspace()
-  await setOrganizationActivationClassification({
-    ...fixture,
-    classification: 'customer',
-  })
-  const earlier = dayjs().toDate()
+  const earlier = await enrollCustomer(fixture.orgId)
   for (const ts of [
-    dayjs().subtract(1, 'day').toDate(),
-    dayjs().add(1, 'second').toDate(),
+    dayjs(earlier).subtract(1, 'millisecond').toDate(),
+    dayjs(earlier).add(1, 'millisecond').toDate(),
     earlier,
   ]) {
     await persistAnalyticsOutboxEvent(
