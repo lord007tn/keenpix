@@ -59,8 +59,11 @@ Check transform readiness first. A healthy process can still be busy. When a new
 image variant cannot get a slot, the image endpoint returns HTTP 503 with
 `Retry-After: 1`. Keep that response out of your CDN cache.
 
-Each transform process can run eight distinct transforms at once. Up to 32 more
+Each transform process can download and render eight distinct variants at once. Up to 32 more
 live variants can wait for 2.5 seconds. Requests for the same variant share work.
+When live requests are waiting, up to four finished live images with output
+buffers of at most 1 MiB each can finish writing to cache while the next
+requests start. Requests for those images still share the pending write.
 Prewarming and stale refreshes together can occupy at most four active slots.
 They never enter the live queue.
 

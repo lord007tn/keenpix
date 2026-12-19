@@ -40,10 +40,13 @@ const MAX_WAITING_TRANSFORMS = 32
 // Prewarms and stale refreshes never wait and may hold only this many active
 // slots, so live requests always keep the rest of the capacity.
 const MAX_BACKGROUND_TRANSFORMS = 4
+const MAX_OVERLAPPING_WRITES = 4
+const MAX_OVERLAPPING_OUTPUT_BYTES = 1024 * 1024
 const MAX_WAIT_MS = 2500
 const waiting = new Set<() => void>()
 let active = 0
 let activeBackground = 0
+let overlappingWrites = 0
 const inflight = new Map<string, Promise<{ bytesIn: number; out: Buffer }>>()
 const LEADING_SLASHES_RE = /^\/+/
 
@@ -155,6 +158,7 @@ async function runTransform(
     cacheKey: string
   },
 ) {
+  let handedOff = false
   if (active < MAX_ACTIVE_TRANSFORMS) {
     active++
   } else {
@@ -180,6 +184,20 @@ async function runTransform(
   }
   try {
     const result = await renderTransform(input)
+    // Reuse the slot only for a live waiter. Keep this key in flight until
+    // storage settles, and bound the extra buffers retained during slow writes.
+    if (
+      !input.background &&
+      overlappingWrites < MAX_OVERLAPPING_WRITES &&
+      result.out.buffer.byteLength <= MAX_OVERLAPPING_OUTPUT_BYTES
+    ) {
+      const next = waiting.values().next().value
+      if (next) {
+        handedOff = true
+        overlappingWrites++
+        next()
+      }
+    }
     await transformCache
       .write(input.cacheKey, input.format, result.out, result.bytesIn)
       .catch((error) => logger.warn({ error }, 'cache write failed'))
@@ -188,11 +206,15 @@ async function runTransform(
     if (input.background) {
       activeBackground--
     }
-    const next = waiting.values().next().value
-    if (next) {
-      next()
+    if (handedOff) {
+      overlappingWrites--
     } else {
-      active--
+      const next = waiting.values().next().value
+      if (next) {
+        next()
+      } else {
+        active--
+      }
     }
   }
 }
@@ -483,7 +505,9 @@ export async function handleTransformRequest(
     return new Response(getPublicTransformErrorMessage(error), {
       headers: {
         ...(edge ? { [EDGE_PROJECT_HEADER]: projectId } : {}),
-        ...(status === 503 ? { 'retry-after': '1' } : {}),
+        ...(status === 503
+          ? { 'cache-control': 'no-store', 'retry-after': '1' }
+          : {}),
       },
       status,
     })
