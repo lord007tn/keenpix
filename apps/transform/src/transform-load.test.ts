@@ -64,6 +64,49 @@ function requestImage(name: string) {
   )
 }
 
+function prewarmImage(name: string) {
+  const response = createTransformApp().request('/v1/transforms/prewarm', {
+    method: 'POST',
+    headers: {
+      authorization: 'Bearer test-worker',
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({
+      version: 1,
+      projectId: 'project',
+      src: `https://example.test/${name}.jpg`,
+      correlationId: 'test-request',
+      params: {},
+      accept: 'image/webp',
+      requestedAt: '2026-12-19T00:00:00Z',
+    }),
+  })
+  // Hono may answer synchronously; the tests collect these as promises.
+  return Promise.resolve(response)
+}
+
+// Holds each cache write, keyed by source URL, until the test releases it.
+function holdCacheWrites() {
+  const held = new Map<string, () => void>()
+  mocks.write.mockImplementation(
+    (key: string) =>
+      new Promise<void>((resolve) => {
+        held.set(key, resolve)
+      }),
+  )
+  return {
+    release(name: string) {
+      held.get(`https://example.test/${name}.jpg`)?.()
+    },
+    releaseAll() {
+      mocks.write.mockResolvedValue(undefined)
+      for (const resolve of held.values()) {
+        resolve()
+      }
+    },
+  }
+}
+
 describe('image transform concurrency', () => {
   beforeEach(() => {
     vi.resetAllMocks()
@@ -87,25 +130,7 @@ describe('image transform concurrency', () => {
       const full = await requestImage('overflow')
       expect(full.status).toBe(503)
       expect(full.headers.get('retry-after')).toBe('1')
-      const prewarm = await createTransformApp().request(
-        '/v1/transforms/prewarm',
-        {
-          method: 'POST',
-          headers: {
-            authorization: 'Bearer test-worker',
-            'content-type': 'application/json',
-          },
-          body: JSON.stringify({
-            version: 1,
-            projectId: 'project',
-            src: 'https://example.test/background.jpg',
-            correlationId: 'test-request',
-            params: {},
-            accept: 'image/webp',
-            requestedAt: '2026-12-19T00:00:00Z',
-          }),
-        },
-      )
+      const prewarm = await prewarmImage('background')
       expect(prewarm.status).toBe(503)
       expect(prewarm.headers.get('retry-after')).toBe('1')
       expect(mocks.fetchOrigin).toHaveBeenCalledTimes(8)
@@ -181,5 +206,95 @@ describe('image transform concurrency', () => {
       resolveWrite()
       await Promise.all(requests)
     }
+  })
+
+  it('reserves slots for live requests and hands freed prewarm slots to them first', async () => {
+    const writes = holdCacheWrites()
+    const prewarms = ['p0', 'p1', 'p2', 'p3'].map(prewarmImage)
+    const live = ['l0', 'l1', 'l2', 'l3'].map(requestImage)
+    const pending: Promise<Response>[] = []
+    try {
+      await vi.waitFor(() => expect(mocks.write).toHaveBeenCalledTimes(8))
+      const capped = await prewarmImage('p4')
+      expect(capped.status).toBe(503)
+      expect(capped.headers.get('retry-after')).toBe('1')
+      expect(mocks.fetchOrigin).toHaveBeenCalledTimes(8)
+
+      // Duplicates join in-flight work whichever priority started it.
+      pending.push(prewarmImage('l0'), requestImage('p0'))
+      const queued = requestImage('l4')
+      pending.push(queued)
+      await vi.waitFor(() => expect(mocks.read).toHaveBeenCalledTimes(12))
+      expect(mocks.fetchOrigin).toHaveBeenCalledTimes(8)
+
+      writes.release('p0')
+      expect((await prewarms[0]).status).toBe(204)
+      await vi.waitFor(() =>
+        expect(mocks.write).toHaveBeenLastCalledWith(
+          'https://example.test/l4.jpg',
+          expect.anything(),
+          expect.anything(),
+          expect.anything(),
+        ),
+      )
+      expect((await prewarmImage('p5')).status).toBe(503)
+
+      // Once live load drops, background work is admitted again.
+      writes.release('p1')
+      expect((await prewarms[1]).status).toBe(204)
+      pending.push(prewarmImage('p6'))
+      await vi.waitFor(() =>
+        expect(mocks.fetchOrigin).toHaveBeenCalledTimes(10),
+      )
+      writes.releaseAll()
+      const [duplicatePrewarm, duplicateLive, ...rest] =
+        await Promise.all(pending)
+      expect(duplicatePrewarm.status).toBe(204)
+      expect(await duplicateLive.text()).toBe('rendered')
+      expect(rest.every((response) => response.ok)).toBe(true)
+      const responses = await Promise.all([...prewarms, ...live])
+      expect(responses.every((response) => response.ok)).toBe(true)
+      expect(mocks.fetchOrigin).toHaveBeenCalledTimes(10)
+    } finally {
+      writes.releaseAll()
+      await Promise.all([...prewarms, ...live, ...pending])
+    }
+  })
+
+  it('serves stale hits without refreshing while prewarm holds the background share', async () => {
+    const writes = holdCacheWrites()
+    const prewarms = ['p0', 'p1', 'p2', 'p3'].map(prewarmImage)
+    const stale = {
+      data: Buffer.from('cached'),
+      originalBytes: 6,
+      stale: true,
+    }
+    try {
+      await vi.waitFor(() => expect(mocks.write).toHaveBeenCalledTimes(4))
+      mocks.read.mockResolvedValueOnce(stale)
+      expect(await (await requestImage('stale')).text()).toBe('cached')
+      expect(mocks.fetchOrigin).toHaveBeenCalledTimes(4)
+      mocks.read.mockResolvedValueOnce(stale)
+      expect((await prewarmImage('stale')).status).toBe(204)
+      expect(mocks.fetchOrigin).toHaveBeenCalledTimes(4)
+
+      writes.release('p0')
+      await prewarms[0]
+      mocks.read.mockResolvedValueOnce(stale)
+      expect(await (await requestImage('stale')).text()).toBe('cached')
+      await vi.waitFor(() =>
+        expect(mocks.write).toHaveBeenLastCalledWith(
+          'https://example.test/stale.jpg',
+          expect.anything(),
+          expect.anything(),
+          expect.anything(),
+        ),
+      )
+    } finally {
+      writes.releaseAll()
+      await Promise.all(prewarms)
+    }
+    // Let the detached refresh settle before the next test.
+    await vi.waitFor(() => expect(mocks.write).toHaveBeenCalledTimes(5))
   })
 })
