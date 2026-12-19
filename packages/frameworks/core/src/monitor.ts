@@ -34,7 +34,7 @@ interface ImageMonitorReportBase {
 interface ImageMonitorRequestReport extends ImageMonitorReportBase {
   /** Browser-measured request time, including queueing and redirects. */
   durationMs: number | null
-  /** Null when the current URL no longer matches the markup. */
+  /** Null when the current URL has no unambiguous match in the markup. */
   selection: ImageMonitorSelection | null
 }
 
@@ -103,7 +103,11 @@ function parseSrcset(srcset: string, baseUrl: string) {
 }
 
 function getSelection(image: HTMLImageElement) {
-  const sources: { kind: 'picture' | 'srcset'; srcset: string }[] = []
+  const sources: {
+    kind: 'picture' | 'srcset'
+    srcset: string
+    uncertain?: boolean
+  }[] = []
   const parent = image.parentElement
   if (parent?.localName === 'picture') {
     for (const child of parent.children) {
@@ -111,29 +115,56 @@ function getSelection(image: HTMLImageElement) {
         break
       }
       if (child.localName === 'source') {
+        const media = child.getAttribute('media')?.trim()
+        const matches = media ? window.matchMedia?.(media).matches : true
+        if (matches === false) {
+          continue
+        }
         sources.push({
           kind: 'picture',
           srcset: child.getAttribute('srcset') ?? '',
+          uncertain:
+            matches === undefined ||
+            Boolean(child.getAttribute('type')?.trim()),
         })
       }
     }
   }
   sources.push({ kind: 'srcset', srcset: image.srcset })
 
-  for (const { kind, srcset } of sources) {
+  // currentSrc identifies the URL, but doesn't expose MIME support or which
+  // source won when a typed source shares that URL with the fallback.
+  let possible:
+    | { selection: ImageMonitorSelection; widths: number[] }
+    | undefined
+  for (const { kind, srcset, uncertain } of sources) {
     const candidates = parseSrcset(srcset, image.baseURI)
-    const selected = candidates.find(({ url }) => url === image.currentSrc)
+    const [selected, duplicate] = candidates.filter(
+      ({ url }) => url === image.currentSrc,
+    )
     if (selected) {
-      return {
+      if (possible || duplicate) {
+        return { selection: null, widths: [] }
+      }
+      possible = {
         selection: {
           candidateCount: candidates.length,
           density: selected.density,
           source: kind,
           width: selected.width,
-        } satisfies ImageMonitorSelection,
+        },
         widths: candidates.flatMap(({ width }) => width ?? []),
       }
+      if (!uncertain) {
+        return possible
+      }
     }
+  }
+
+  if (possible) {
+    return image.src === image.currentSrc
+      ? { selection: null, widths: [] }
+      : possible
   }
 
   return {
@@ -166,22 +197,33 @@ function measureSize(image: HTMLImageElement, oversizedRatio: number) {
   const isSvg =
     currentUrl.pathname.toLowerCase().endsWith('.svg') ||
     currentUrl.searchParams.get('fmt') === 'svg'
-  const isRendered = clientWidth > 0 && clientHeight > 0
+  const style = getComputedStyle(image)
+  const { objectFit } = style
+  const width =
+    clientWidth -
+    (Number.parseFloat(style.paddingLeft) || 0) -
+    (Number.parseFloat(style.paddingRight) || 0)
+  const height =
+    clientHeight -
+    (Number.parseFloat(style.paddingTop) || 0) -
+    (Number.parseFloat(style.paddingBottom) || 0)
+  const isRendered = width > 0 && height > 0
   const hasNaturalSize = naturalWidth > 0 && naturalHeight > 0
-  const { objectFit } = getComputedStyle(image)
 
   let neededWidth: number | null = null
   if (isRendered && hasNaturalSize && !isSvg && objectFit !== 'none') {
-    const scaledWidth = (clientHeight * naturalWidth) / naturalHeight
+    const scaledWidth = (height * naturalWidth) / naturalHeight
     // Browsers round natural sizes, so treat nearly equal ratios as equal.
     const widthForHeight =
-      Math.abs(scaledWidth - clientWidth) <= clientWidth * 0.01
-        ? clientWidth
-        : scaledWidth
-    const cssWidth =
-      objectFit === 'contain' || objectFit === 'scale-down'
-        ? Math.min(clientWidth, widthForHeight)
-        : Math.max(clientWidth, widthForHeight)
+      Math.abs(scaledWidth - width) <= width * 0.01 ? width : scaledWidth
+    let cssWidth = width
+    if (objectFit === 'cover') {
+      cssWidth = Math.max(width, widthForHeight)
+    } else if (objectFit === 'contain') {
+      cssWidth = Math.min(width, widthForHeight)
+    } else if (objectFit === 'scale-down') {
+      cssWidth = Math.min(naturalWidth, width, widthForHeight)
+    }
     neededWidth = Math.ceil(cssWidth * devicePixelRatio)
   }
 

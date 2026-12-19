@@ -1038,7 +1038,7 @@ test('a leased poison row does not block a healthy ready row', async () => {
   await assert.rejects(drainImageMeasurementOutbox())
   const healthy = [{ ...fixture, external: true, observedAt: dayjs().toDate() }]
   await prisma.$executeRaw`INSERT INTO "ImageMeasurementOutbox" ("id", "candidates") VALUES ('healthy', ${JSON.stringify(healthy)}::jsonb)`
-  await drainImageMeasurementOutbox()
+  assert.equal(await drainImageMeasurementOutbox(), true)
   assert.ok(await getLedgerRow(fixture.projectId))
   const remaining = await prisma.$queryRaw<
     { id: string; attempts: number }[]
@@ -1055,15 +1055,15 @@ test('measurement queue defaults use UTC in non-UTC sessions and are immediately
     const id = randomUUID()
     const [row] = await prisma.$transaction(async (db) => {
       await db.$executeRaw`SELECT set_config('TimeZone', ${zone}, true)`
-      return db.$queryRaw<{ readySkew: number; createdSkew: number }[]>`
+      return db.$queryRaw<{ readyNow: boolean; createdSkew: number }[]>`
         WITH inserted AS (
           INSERT INTO "ImageMeasurementOutbox" ("id", "candidates")
           VALUES (${id}, ${JSON.stringify(candidates)}::jsonb)
           RETURNING "createdAt", "nextAttemptAt"
-        ) SELECT EXTRACT(EPOCH FROM ("nextAttemptAt" - (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')))::float AS "readySkew",
+        ) SELECT "nextAttemptAt" = (CURRENT_TIMESTAMP(3) AT TIME ZONE 'UTC') AS "readyNow",
           EXTRACT(EPOCH FROM ("createdAt" - (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')))::float AS "createdSkew" FROM inserted`
     })
-    assert.ok(Math.abs(row.readySkew) < 0.001)
+    assert.equal(row.readyNow, true)
     assert.ok(Math.abs(row.createdSkew) < 0.001)
     await drainImageMeasurementOutbox()
     const [pending] = await prisma.$queryRaw<

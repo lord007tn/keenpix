@@ -128,10 +128,13 @@ describe('changelog incident entry', () => {
   const sections = [...document.querySelectorAll('main section')]
 
   it('renders as a dated incident note between the releases', () => {
-    const [latestRelease, incident, previousRelease] = sections
+    const index = sections.findIndex(
+      (section) => section.querySelector('h2')?.textContent === 'v0.3.3',
+    )
+    expect(index).toBeGreaterThanOrEqual(0)
+    const [laterRelease, incident, previousRelease] = sections.slice(index)
 
-    expect(latestRelease?.querySelector('h2')?.textContent).toBe('v0.3.3')
-    expect(latestRelease?.querySelector('time')?.textContent).toBe('2026-10-30')
+    expect(laterRelease?.querySelector('time')?.textContent).toBe('2026-10-30')
     expect(incident?.querySelector('h2')?.textContent).toBe(
       '2026-10-17 — Availability incident',
     )

@@ -213,7 +213,8 @@ describe('startImageMonitor', () => {
     image.parentElement = {
       children: [
         {
-          getAttribute: () => '/1x.webp, /2x.webp 2x',
+          getAttribute: (name: string) =>
+            name === 'srcset' ? '/1x.webp, /2x.webp 2x' : null,
           localName: 'source',
         },
         image,
@@ -231,6 +232,67 @@ describe('startImageMonitor', () => {
         requestedWidth: 800,
         selection: { candidateCount: 2, density: 2, source: 'picture' },
       },
+    ])
+  })
+
+  it.each([
+    ['media', 'not all', 800, false],
+    ['media', 'all', 1600, true],
+    ['type', 'image/unknown', null, null],
+  ] as const)('checks picture eligibility for %s=%s', async (attribute, value, requestedWidth, oversized) => {
+    const image = new FakeImage()
+    image.clientWidth = 800
+    image.clientHeight = 400
+    const source = new FakeImage()
+    source.localName = 'source'
+    source.attributes = { [attribute]: value, srcset: `${PRIVATE_URL} 2x` }
+    image.parentElement = { localName: 'picture', children: [source, image] }
+    Object.assign(view, {
+      matchMedia: (media: string) => ({ matches: media === 'all' }),
+    })
+    start()
+    dispatchImage(image, 'load')
+    await settle()
+    expect(reports).toMatchObject([{ requestedWidth, oversized }])
+  })
+
+  it('fits the image inside the content box and reports the padded client box', async () => {
+    const image = Object.assign(new FakeImage(), {
+      clientWidth: 600,
+      clientHeight: 400,
+      objectFit: 'contain',
+      paddingLeft: '100px',
+      paddingRight: '100px',
+      paddingTop: '100px',
+      paddingBottom: '100px',
+    })
+    start()
+    dispatchImage(image, 'load')
+    await settle()
+    expect(reports).toMatchObject([
+      {
+        neededWidth: 400,
+        oversized: true,
+        renderedWidth: 600,
+        renderedHeight: 400,
+      },
+    ])
+  })
+
+  it('caps scale-down at the density-corrected natural size', async () => {
+    const image = Object.assign(new FakeImage(), {
+      clientWidth: 800,
+      clientHeight: 400,
+      objectFit: 'scale-down',
+      naturalWidth: 400,
+      naturalHeight: 200,
+      srcset: `${PRIVATE_URL} 2x`,
+    })
+    start()
+    dispatchImage(image, 'load')
+    await settle()
+    expect(reports).toMatchObject([
+      { requestedWidth: 800, neededWidth: 400, oversized: true },
     ])
   })
 
