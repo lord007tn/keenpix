@@ -1,0 +1,52 @@
+---
+title: Responsive presets
+description: Generate image candidates and a matching preload for a hero, card or thumbnail.
+---
+
+Use `createResponsiveImage` from `@keenpix/core` 0.4.0 or later. Supply the original
+image dimensions after orientation. Keenpix uses their ratio to reserve layout
+space and resizes by width only. Set the CSS width of your image to match your layout.
+
+```ts
+import { createManagedKeenpixConfig, createResponsiveImage } from '@keenpix/core'
+
+const { img, preload } = createResponsiveImage(
+  createManagedKeenpixConfig('project-id'),
+  {
+    preset: 'hero',
+    src: 'https://assets.example.com/lobby.jpg',
+    alt: 'Lobby with a courtyard garden',
+    width: 2400,
+    height: 1600,
+    sizes: '(min-width: 1200px) 1200px, 100vw',
+    priority: true,
+  },
+)
+```
+
+Bind `img` to a native image element. For example, in Vue use `<img v-bind="img">`.
+For React, rename `srcset` to `srcSet` and `fetchpriority` to `fetchPriority`.
+If the primary image is discovered late, render the optional `preload` attributes
+on a link in the document head. The preload and the image share the same candidates
+and slot sizes. A visible hero already in the initial HTML may need only high priority.
+
+| Preset | Default maximum slot | Largest candidate |
+| --- | --- | --- |
+| hero | 1600 CSS px | 3200 px |
+| card | 480 CSS px | 960 px |
+| thumbnail | 128 CSS px | 256 px |
+
+The default slot fills the viewport up to the preset maximum. Pass `sizes` for narrower
+layouts such as grids. Set `maxWidth` when the project caps delivery width.
+The original width and project cap both limit candidates. Each URL uses DPR 1
+because the browser already considers device density when choosing a width.
+Smaller images keep their aspect ratio. Quality and format use project defaults
+unless you set `quality` (30–100). Use the lower-level URL builder for custom crops.
+
+Set `priority: true` for a critical above-the-fold image. This selects eager loading
+and high fetch priority. Other images load lazily. For signed projects, sign every
+candidate on the server before rendering and reuse the signed candidates for the preload.
+The preset itself does not sign URLs.
+
+Check the rendered HTML with the [image audit](/docs/frameworks/image-audit)
+and measure the browser's choice with [image monitoring](/docs/frameworks/image-monitor).

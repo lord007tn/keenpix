@@ -212,6 +212,86 @@ export function createImageAttributes(
   }
 }
 
+const responsivePresets = {
+  hero: {
+    slot: 1600,
+    widths: [320, 480, 640, 768, 960, 1280, 1600, 1920, 2560, 3200],
+  },
+  card: { slot: 480, widths: [160, 240, 320, 384, 480, 640, 768, 960] },
+  thumbnail: { slot: 128, widths: [48, 64, 96, 128, 192, 256] },
+}
+
+export interface ResponsiveImageInput {
+  alt: string
+  /** Original oriented dimensions. Used for layout and to avoid upscaling. */
+  height: number
+  /** Set this to the project's maximum delivery width, when configured. */
+  maxWidth?: number
+  preset: keyof typeof responsivePresets
+  /** Only for a known above-the-fold image. Also returns a matching preload. */
+  priority?: boolean
+  quality?: number
+  sizes?: string
+  src: string
+  width: number
+}
+
+/** Prepare native HTML attributes. Each width is already in physical pixels. */
+export function createResponsiveImage(
+  config: KeenpixConfig,
+  input: ResponsiveImageInput,
+) {
+  const preset = responsivePresets[input.preset]
+  if (!(preset && input.src.trim())) {
+    throw new TypeError('Provide an image source and a supported preset.')
+  }
+  const { width, height, quality, maxWidth = 5000 } = input
+  if (
+    ![width, height, maxWidth].every((n) => Number.isSafeInteger(n) && n > 0)
+  ) {
+    throw new RangeError(
+      'Image dimensions and maximum width must be positive integers.',
+    )
+  }
+  if (
+    quality !== undefined &&
+    !(Number.isInteger(quality) && quality >= 30 && quality <= 100)
+  ) {
+    throw new RangeError('Quality must be an integer between 30 and 100.')
+  }
+  const limit = Math.min(width, maxWidth, preset.slot * 2)
+  const slot = Math.min(preset.slot, limit)
+  const widths = preset.widths.filter((candidate) => candidate < limit)
+  widths.push(limit)
+  const sizes = input.sizes?.trim() || `(max-width: ${slot}px) 100vw, ${slot}px`
+  // Browser selection already accounts for DPR. Leave quality and format at
+  // the project defaults unless a caller deliberately overrides quality.
+  const transform = { dpr: 1, quality }
+  const src = buildImageUrl(config, input.src, { ...transform, width: slot })
+  const srcset = buildSrcSet(config, input.src, widths, transform)
+  return {
+    img: {
+      alt: input.alt,
+      width: slot,
+      height: Math.max(1, Math.round(slot * (height / width))),
+      src,
+      sizes,
+      srcset,
+      loading: input.priority ? ('eager' as const) : ('lazy' as const),
+      fetchpriority: input.priority ? ('high' as const) : ('auto' as const),
+    },
+    preload: input.priority
+      ? {
+          rel: 'preload',
+          as: 'image',
+          href: src,
+          imagesrcset: srcset,
+          imagesizes: sizes,
+        }
+      : undefined,
+  }
+}
+
 export function canonicalSignaturePayload(
   src: string,
   searchParams: URLSearchParams,

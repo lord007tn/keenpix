@@ -1,0 +1,407 @@
+export interface ImageMonitorOptions {
+  /** Receives every report. The monitor never stores or sends reports. */
+  onReport: (report: ImageMonitorReport) => void
+  /**
+   * Requested pixels per axis, divided by the pixels needed, at which an image
+   * counts as oversized. Defaults to 2.
+   */
+  oversizedRatio?: number
+  /** Where to look for images. Defaults to `document`. */
+  root?: Document | Element | ShadowRoot
+  /** Which images to monitor. Defaults to `img`. */
+  selector?: string
+}
+
+export interface ImageMonitorSelection {
+  /** Number of candidates in the matched `srcset`. Zero for plain `src`. */
+  candidateCount: number
+  /** Density descriptor of the selected candidate, such as 2 for `2x`. */
+  density: number | null
+  source: 'picture' | 'src' | 'srcset'
+  /** Width descriptor of the selected candidate, such as 640 for `640w`. */
+  width: number | null
+}
+
+interface ImageMonitorReportBase {
+  /** Number assigned to the `<img>` element for the life of this monitor. */
+  imageId: number
+  /** Value of `data-keenpix-label`, when it is a short slug. */
+  label: string | null
+  /** Whether the element uses `loading="lazy"`. */
+  lazy: boolean
+}
+
+interface ImageMonitorRequestReport extends ImageMonitorReportBase {
+  /** Browser-measured request time, including queueing and redirects. */
+  durationMs: number | null
+  /** Null when the current URL no longer matches the markup. */
+  selection: ImageMonitorSelection | null
+}
+
+export interface ImageMonitorLoadReport extends ImageMonitorRequestReport {
+  devicePixelRatio: number
+  /** Compressed body size. Null when the browser does not expose it. */
+  encodedBytes: number | null
+  /** Device pixels needed across to fill the rendered box. */
+  neededWidth: number | null
+  /** Null when the monitor cannot compare the sizes. */
+  oversized: boolean | null
+  renderedHeight: number
+  renderedWidth: number
+  /** Width descriptor when there is one, otherwise the image's own width. */
+  requestedWidth: number | null
+  /** Smallest `w` candidate that covers `neededWidth`. */
+  smallestSufficientWidth: number | null
+  type: 'load'
+}
+
+export interface ImageMonitorErrorReport extends ImageMonitorRequestReport {
+  type: 'error'
+}
+
+export interface ImageMonitorLcpReport extends ImageMonitorReportBase {
+  /** Visible area in CSS pixels, as measured by the browser. */
+  area: number
+  /** Largest Contentful Paint time since navigation or activation. */
+  timeMs: number
+  type: 'lcp'
+}
+
+export type ImageMonitorReport =
+  | ImageMonitorErrorReport
+  | ImageMonitorLcpReport
+  | ImageMonitorLoadReport
+
+interface LargestContentfulPaintEntry extends PerformanceEntry {
+  element: Element | null
+  size: number
+}
+
+const HTTP_URL = /^https?:/i
+const LABEL = /^[a-z0-9][a-z0-9_-]{0,63}$/i
+const SRCSET_CANDIDATE =
+  /([^\s,]\S*[^\s,]|[^\s,])(?:\s+(\d*\.?\d+(?:e[+-]?\d+)?)([wx]))?(?=\s|,|$)/gi
+const LCP_ENTRY_TYPE = 'largest-contentful-paint'
+
+function parseSrcset(srcset: string, baseUrl: string) {
+  return [...srcset.matchAll(SRCSET_CANDIDATE)].flatMap(
+    ([, candidateUrl, value, unit]) => {
+      try {
+        const isWidth = unit?.toLowerCase() === 'w'
+        return [
+          {
+            density: isWidth ? null : Number(value ?? 1),
+            url: new URL(candidateUrl, baseUrl).href,
+            width: isWidth ? Number(value) : null,
+          },
+        ]
+      } catch {
+        return []
+      }
+    },
+  )
+}
+
+function getSelection(image: HTMLImageElement) {
+  const sources: { kind: 'picture' | 'srcset'; srcset: string }[] = []
+  const parent = image.parentElement
+  if (parent?.localName === 'picture') {
+    for (const child of parent.children) {
+      if (child === image) {
+        break
+      }
+      if (child.localName === 'source') {
+        sources.push({
+          kind: 'picture',
+          srcset: child.getAttribute('srcset') ?? '',
+        })
+      }
+    }
+  }
+  sources.push({ kind: 'srcset', srcset: image.srcset })
+
+  for (const { kind, srcset } of sources) {
+    const candidates = parseSrcset(srcset, image.baseURI)
+    const selected = candidates.find(({ url }) => url === image.currentSrc)
+    if (selected) {
+      return {
+        selection: {
+          candidateCount: candidates.length,
+          density: selected.density,
+          source: kind,
+          width: selected.width,
+        } satisfies ImageMonitorSelection,
+        widths: candidates.flatMap(({ width }) => width ?? []),
+      }
+    }
+  }
+
+  return {
+    selection:
+      image.src === image.currentSrc
+        ? ({
+            candidateCount: 0,
+            density: null,
+            source: 'src',
+            width: null,
+          } satisfies ImageMonitorSelection)
+        : null,
+    widths: [],
+  }
+}
+
+function measureSize(image: HTMLImageElement, oversizedRatio: number) {
+  const { selection, widths } = getSelection(image)
+  const { clientHeight, clientWidth, naturalHeight, naturalWidth } = image
+  const devicePixelRatio = window.devicePixelRatio || 1
+
+  // naturalWidth is already divided by the candidate density, and for `w`
+  // candidates that density depends on `sizes`. Use the descriptor instead.
+  const requestedWidth = selection
+    ? (selection.width ??
+      (Math.round(naturalWidth * (selection.density ?? 1)) || null))
+    : null
+
+  const currentUrl = new URL(image.currentSrc)
+  const isSvg =
+    currentUrl.pathname.toLowerCase().endsWith('.svg') ||
+    currentUrl.searchParams.get('fmt') === 'svg'
+  const isRendered = clientWidth > 0 && clientHeight > 0
+  const hasNaturalSize = naturalWidth > 0 && naturalHeight > 0
+  const { objectFit } = getComputedStyle(image)
+
+  let neededWidth: number | null = null
+  if (isRendered && hasNaturalSize && !isSvg && objectFit !== 'none') {
+    const scaledWidth = (clientHeight * naturalWidth) / naturalHeight
+    // Browsers round natural sizes, so treat nearly equal ratios as equal.
+    const widthForHeight =
+      Math.abs(scaledWidth - clientWidth) <= clientWidth * 0.01
+        ? clientWidth
+        : scaledWidth
+    const cssWidth =
+      objectFit === 'contain' || objectFit === 'scale-down'
+        ? Math.min(clientWidth, widthForHeight)
+        : Math.max(clientWidth, widthForHeight)
+    neededWidth = Math.ceil(cssWidth * devicePixelRatio)
+  }
+
+  const sufficientWidths = widths.filter(
+    (width) => neededWidth !== null && width >= neededWidth,
+  )
+
+  return {
+    devicePixelRatio,
+    neededWidth,
+    oversized:
+      requestedWidth !== null && neededWidth !== null
+        ? requestedWidth >= neededWidth * oversizedRatio
+        : null,
+    renderedHeight: clientHeight,
+    renderedWidth: clientWidth,
+    requestedWidth,
+    selection,
+    smallestSufficientWidth: sufficientWidths.length
+      ? Math.min(...sufficientWidths)
+      : null,
+  }
+}
+
+/**
+ * Measures images on the current page and passes reports to `onReport`.
+ * Nothing runs until you call it. It returns a function that stops monitoring.
+ */
+export function startImageMonitor(options: ImageMonitorOptions) {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return () => undefined
+  }
+
+  const {
+    onReport,
+    oversizedRatio = 2,
+    root = document,
+    selector = 'img',
+  } = options
+  const imageIds = new WeakMap<Element, number>()
+  const scannedUrls = new WeakMap<Element, string>()
+  const reportedRequests = new WeakSet<PerformanceResourceTiming>()
+  let nextImageId = 1
+  let stopped = false
+
+  // A microtask keeps callback errors away from the page's own event handling,
+  // and lets a callback stop the monitor during the first scan.
+  const emit = (report: ImageMonitorReport) => {
+    queueMicrotask(() => {
+      if (!stopped) {
+        onReport(report)
+      }
+    })
+  }
+
+  const identify = (image: HTMLImageElement) => {
+    const imageId = imageIds.get(image) ?? nextImageId++
+    imageIds.set(image, imageId)
+    const label = image.getAttribute('data-keenpix-label')
+    return {
+      imageId,
+      label: label && LABEL.test(label) ? label : null,
+      lazy: image.getAttribute('loading')?.toLowerCase() === 'lazy',
+    }
+  }
+
+  const measureRequest = (url: string) => {
+    const entry = globalThis.performance
+      ?.getEntriesByName?.(url, 'resource')
+      .at(-1) as PerformanceResourceTiming | undefined
+    // Images served from memory add no entry, so do not reuse an earlier one.
+    if (!entry || reportedRequests.has(entry)) {
+      return { durationMs: null, encodedBytes: null }
+    }
+    reportedRequests.add(entry)
+    return {
+      durationMs: entry.duration > 0 ? entry.duration : null,
+      encodedBytes: entry.encodedBodySize > 0 ? entry.encodedBodySize : null,
+    }
+  }
+
+  const reportImage = (image: HTMLImageElement, type: 'error' | 'load') => {
+    const { durationMs, encodedBytes } = measureRequest(image.currentSrc)
+    if (type === 'error') {
+      emit({
+        ...identify(image),
+        durationMs,
+        selection: getSelection(image).selection,
+        type,
+      })
+      return
+    }
+    emit({
+      ...identify(image),
+      ...measureSize(image, oversizedRatio),
+      durationMs,
+      encodedBytes,
+      type,
+    })
+  }
+
+  const handleImageEvent = (event: Event) => {
+    const image = event.target
+    if (
+      !(image instanceof HTMLImageElement && image.matches(selector)) ||
+      (event.type !== 'load' && event.type !== 'error')
+    ) {
+      return
+    }
+    // The first scan can see an image before its queued event is dispatched.
+    const scannedUrl = scannedUrls.get(image)
+    scannedUrls.delete(image)
+    if (HTTP_URL.test(image.currentSrc) && scannedUrl !== image.currentSrc) {
+      reportImage(image, event.type)
+    }
+  }
+
+  for (const image of root.querySelectorAll(selector)) {
+    if (
+      !(
+        image instanceof HTMLImageElement &&
+        image.complete &&
+        HTTP_URL.test(image.currentSrc)
+      )
+    ) {
+      continue
+    }
+    const url = image.currentSrc
+    if (image.naturalWidth > 0) {
+      scannedUrls.set(image, url)
+      reportImage(image, 'load')
+    } else if (typeof image.decode === 'function') {
+      // Zero width means a failed image or an SVG without dimensions. Only
+      // decode() tells them apart, and it does not request a finished image.
+      scannedUrls.set(image, url)
+      const reportSettled = (type: 'error' | 'load') => {
+        if (!stopped && image.complete && image.currentSrc === url) {
+          reportImage(image, type)
+        }
+      }
+      image.decode().then(
+        () => reportSettled('load'),
+        () => reportSettled('error'),
+      )
+    }
+  }
+
+  // Image events do not bubble, but they do reach capturing listeners. This
+  // also covers images added later without a MutationObserver.
+  root.addEventListener('load', handleImageEvent, true)
+  root.addEventListener('error', handleImageEvent, true)
+
+  let lcpObserver: PerformanceObserver | undefined
+  let lcpEntry: LargestContentfulPaintEntry | undefined
+
+  const keepLatestLcp = (entries: PerformanceEntryList) => {
+    lcpEntry =
+      (entries.at(-1) as LargestContentfulPaintEntry | undefined) ?? lcpEntry
+  }
+
+  const stopLcp = () => {
+    lcpObserver?.disconnect()
+    lcpObserver = undefined
+    lcpEntry = undefined
+    document.removeEventListener('visibilitychange', finishLcp, true)
+    window.removeEventListener('pagehide', finishLcp, true)
+  }
+
+  // The browser can replace its candidate until the page is hidden, so report
+  // once at that point instead of reporting images that text later overtakes.
+  function finishLcp(event: Event) {
+    if (event.type !== 'pagehide' && document.visibilityState !== 'hidden') {
+      return
+    }
+    keepLatestLcp(lcpObserver?.takeRecords() ?? [])
+    const image = lcpEntry?.element
+    if (
+      lcpEntry &&
+      image instanceof HTMLImageElement &&
+      root.contains(image) &&
+      image.matches(selector) &&
+      HTTP_URL.test(image.currentSrc)
+    ) {
+      const navigation = performance.getEntriesByType('navigation').at(0) as
+        | (PerformanceNavigationTiming & { activationStart?: number })
+        | undefined
+      emit({
+        ...identify(image),
+        area: lcpEntry.size,
+        timeMs: Math.max(
+          0,
+          lcpEntry.startTime - (navigation?.activationStart ?? 0),
+        ),
+        type: 'lcp',
+      })
+    }
+    stopLcp()
+  }
+
+  if (
+    typeof PerformanceObserver !== 'undefined' &&
+    PerformanceObserver.supportedEntryTypes?.includes(LCP_ENTRY_TYPE) &&
+    document.visibilityState !== 'hidden'
+  ) {
+    try {
+      lcpObserver = new PerformanceObserver((list) =>
+        keepLatestLcp(list.getEntries()),
+      )
+      lcpObserver.observe({ buffered: true, type: LCP_ENTRY_TYPE })
+      document.addEventListener('visibilitychange', finishLcp, true)
+      window.addEventListener('pagehide', finishLcp, true)
+    } catch {
+      stopLcp()
+    }
+  }
+
+  return () => {
+    stopped = true
+    root.removeEventListener('load', handleImageEvent, true)
+    root.removeEventListener('error', handleImageEvent, true)
+    stopLcp()
+  }
+}

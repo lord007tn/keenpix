@@ -1,6 +1,6 @@
 {
   "name": "@keenpix/core",
-  "version": "0.3.3",
+  "version": "0.4.0",
   "description": "Framework-agnostic Keenpix image URL, loader, and responsive image primitives.",
   "homepage": "https://keenpix.com",
   "repository": {
@@ -22,6 +22,10 @@
     ".": {
       "types": "./dist/index.d.mts",
       "import": "./dist/index.mjs"
+    },
+    "./monitor": {
+      "types": "./dist/monitor.d.mts",
+      "import": "./dist/monitor.mjs"
     }
   },
   "publishConfig": {
@@ -29,7 +33,7 @@
     "provenance": true
   },
   "scripts": {
-    "build": "tsdown src/index.ts --dts",
+    "build": "tsdown src/index.ts src/monitor.ts --dts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "publint": "publint",

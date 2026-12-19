@@ -193,3 +193,13 @@ export function createKeenpixClient(config: KeenpixClientConfig) {
     },
   }
 }
+
+export {
+  type KeenpixPrewarmDemand,
+  type KeenpixPrewarmPlan,
+  type KeenpixPrewarmPlanOptions,
+  type KeenpixPrewarmSkipReason,
+  type KeenpixPrewarmVariant,
+  planPrewarmFromDemand,
+  runPrewarmPlan,
+} from './prewarm-planner'

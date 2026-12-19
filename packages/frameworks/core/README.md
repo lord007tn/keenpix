@@ -25,3 +25,37 @@ images.url('https://cdn.example.com/hero.jpg', {
 HMAC secrets stay out of frontend packages. Sign generated URLs in trusted
 server or build code with `@keenpix/sdk/signing`. Project watermark overlays are
 applied by the delivery service and require no framework-specific configuration.
+
+## Monitor images in the browser
+
+`@keenpix/core/monitor` measures images on the current page and passes reports to
+your callback. It is off until you call it. It makes no network requests, stores
+nothing, and does not include URLs in its reports.
+
+```ts
+import { startImageMonitor } from '@keenpix/core/monitor'
+
+// Call this only after the visitor agrees to performance measurement.
+const stop = startImageMonitor({
+  onReport: (report) => console.log(report),
+})
+
+// Call this when the visitor withdraws consent or the view unmounts.
+stop()
+```
+
+Reports have one of three types:
+
+- `load`: request time, selected `srcset` candidate, rendered size, and whether the
+  image is oversized.
+- `error`: an image that failed to load, with the selected candidate.
+- `lcp`: the page's Largest Contentful Paint, when it is a monitored image and the
+  browser supports the measurement. It is reported when the page is hidden.
+
+Set `selector` to monitor fewer images, such as `img[data-keenpix-label]`. A
+`data-keenpix-label="product-hero"` attribute adds a name to the report. Do not put
+user data in labels.
+
+The function is safe to call during server rendering, where it does nothing. See the
+[image monitor guide](https://keenpix.com/docs/frameworks/image-monitor) for all
+fields and limits.

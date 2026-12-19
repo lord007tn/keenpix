@@ -1,0 +1,371 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { type ImageMonitorReport, startImageMonitor } from './monitor'
+
+const PRIVATE_URL = 'https://images.example.com/users/jane/hero.jpg?sig=secret'
+const PRIVATE_TEXT = /example|jane|secret|https?:/i
+
+class FakeImage extends EventTarget {
+  attributes: Record<string, string> = {}
+  baseURI = 'https://shop.example.com/account/jane'
+  clientHeight = 200
+  clientWidth = 400
+  complete = false
+  currentSrc = PRIVATE_URL
+  localName = 'img'
+  matching = true
+  naturalHeight = 400
+  naturalWidth = 800
+  objectFit = 'fill'
+  parentElement: unknown = null
+  src = PRIVATE_URL
+  srcset = ''
+  decode = () => Promise.resolve()
+  getAttribute = (name: string) => this.attributes[name] ?? null
+  matches = () => this.matching
+}
+
+class FakeTarget extends EventTarget {
+  images: FakeImage[] = []
+  listenerCount = 0
+  visibilityState = 'visible'
+  contains = () => true
+  querySelectorAll = () => this.images
+
+  override addEventListener(
+    ...args: Parameters<EventTarget['addEventListener']>
+  ) {
+    this.listenerCount++
+    super.addEventListener(...args)
+  }
+
+  override removeEventListener(
+    ...args: Parameters<EventTarget['removeEventListener']>
+  ) {
+    this.listenerCount--
+    super.removeEventListener(...args)
+  }
+}
+
+class FakeObserver {
+  static instances: FakeObserver[] = []
+  static supportedEntryTypes = ['largest-contentful-paint']
+  connected = true
+  records: unknown[] = []
+
+  constructor() {
+    FakeObserver.instances.push(this)
+  }
+
+  disconnect() {
+    this.connected = false
+  }
+
+  observe = () => undefined
+  takeRecords = () => this.records
+}
+
+let page: FakeTarget
+let view: FakeTarget
+let reports: ImageMonitorReport[]
+let resources: Record<string, number | string>[]
+
+function dispatchImage(image: FakeImage, type: string) {
+  const event = new Event(type)
+  Object.defineProperty(event, 'target', { value: image })
+  page.dispatchEvent(event)
+}
+
+function start(options = {}) {
+  return startImageMonitor({
+    onReport: (report) => reports.push(report),
+    ...options,
+  })
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve))
+
+beforeEach(() => {
+  page = new FakeTarget()
+  view = Object.assign(new FakeTarget(), { devicePixelRatio: 1 })
+  reports = []
+  resources = []
+  FakeObserver.instances = []
+  vi.stubGlobal('document', page)
+  vi.stubGlobal('window', view)
+  vi.stubGlobal('HTMLImageElement', FakeImage)
+  vi.stubGlobal('PerformanceObserver', FakeObserver)
+  vi.stubGlobal('getComputedStyle', (image: FakeImage) => image)
+  vi.stubGlobal('performance', {
+    getEntriesByName: (name: string) =>
+      resources.filter((entry) => entry.name === name),
+    getEntriesByType: () => [{ activationStart: 100 }],
+  })
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('startImageMonitor', () => {
+  it('does nothing during server rendering', () => {
+    vi.unstubAllGlobals()
+    const stop = start()
+    expect(() => stop()).not.toThrow()
+    expect(reports).toEqual([])
+  })
+
+  it('reports measured loads without URLs', async () => {
+    const image = new FakeImage()
+    image.attributes = {
+      alt: 'Jane Doe',
+      'data-keenpix-label': 'hero',
+      loading: 'lazy',
+    }
+    resources = [
+      { duration: 42, encodedBodySize: 1234, name: PRIVATE_URL, startTime: 5 },
+    ]
+    start()
+    dispatchImage(image, 'load')
+    await settle()
+
+    expect(reports).toEqual([
+      {
+        devicePixelRatio: 1,
+        durationMs: 42,
+        encodedBytes: 1234,
+        imageId: 1,
+        label: 'hero',
+        lazy: true,
+        neededWidth: 400,
+        oversized: true,
+        renderedHeight: 200,
+        renderedWidth: 400,
+        requestedWidth: 800,
+        selection: {
+          candidateCount: 0,
+          density: null,
+          source: 'src',
+          width: null,
+        },
+        smallestSufficientWidth: null,
+        type: 'load',
+      },
+    ])
+    expect(JSON.stringify(reports)).not.toMatch(PRIVATE_TEXT)
+  })
+
+  it('drops labels that could hold a path or free text', async () => {
+    start()
+    for (const label of ['/users/jane', 'Jane Doe', 'a'.repeat(65)]) {
+      const image = new FakeImage()
+      image.attributes = { 'data-keenpix-label': label }
+      dispatchImage(image, 'load')
+    }
+    await settle()
+    expect(reports.map(({ label }) => label)).toEqual([null, null, null])
+  })
+
+  it('does not report one request twice', async () => {
+    resources = [
+      { duration: 42, encodedBodySize: 0, name: PRIVATE_URL, startTime: 5 },
+    ]
+    start()
+    dispatchImage(new FakeImage(), 'load')
+    dispatchImage(new FakeImage(), 'load')
+    await settle()
+    expect(reports).toMatchObject([
+      { durationMs: 42, encodedBytes: null, imageId: 1 },
+      { durationMs: null, encodedBytes: null, imageId: 2 },
+    ])
+  })
+
+  it('uses width descriptors for selection and size', async () => {
+    const image = new FakeImage()
+    image.currentSrc = 'https://shop.example.com/a,b.jpg?w=1280'
+    image.srcset =
+      '/a,b.jpg?w=320 320w, /a,b.jpg?w=640 640w,/a,b.jpg?w=1280 1280w'
+    image.naturalWidth = 400
+    image.naturalHeight = 200
+    start()
+    dispatchImage(image, 'load')
+    await settle()
+    expect(reports).toMatchObject([
+      {
+        neededWidth: 400,
+        oversized: true,
+        requestedWidth: 1280,
+        selection: {
+          candidateCount: 3,
+          density: null,
+          source: 'srcset',
+          width: 1280,
+        },
+        smallestSufficientWidth: 640,
+      },
+    ])
+  })
+
+  it('restores pixels for density candidates in a picture', async () => {
+    const image = new FakeImage()
+    image.currentSrc = 'https://shop.example.com/2x.webp'
+    image.naturalWidth = 400
+    image.naturalHeight = 200
+    image.parentElement = {
+      children: [
+        {
+          getAttribute: () => '/1x.webp, /2x.webp 2x',
+          localName: 'source',
+        },
+        image,
+      ],
+      localName: 'picture',
+    }
+    Object.assign(view, { devicePixelRatio: 2 })
+    start()
+    dispatchImage(image, 'load')
+    await settle()
+    expect(reports).toMatchObject([
+      {
+        neededWidth: 800,
+        oversized: false,
+        requestedWidth: 800,
+        selection: { candidateCount: 2, density: 2, source: 'picture' },
+      },
+    ])
+  })
+
+  it.each([
+    ['cover', 800, false],
+    ['contain', 100, true],
+    ['none', null, null],
+  ])('accounts for object-fit: %s', async (objectFit, neededWidth, oversized) => {
+    const image = new FakeImage()
+    Object.assign(image, { clientHeight: 400, clientWidth: 100, objectFit })
+    start()
+    dispatchImage(image, 'load')
+    await settle()
+    expect(reports).toMatchObject([{ neededWidth, oversized }])
+  })
+
+  it('ignores rounding in natural sizes', async () => {
+    const image = new FakeImage()
+    image.naturalHeight = 399
+    start()
+    dispatchImage(image, 'load')
+    await settle()
+    expect(reports).toMatchObject([{ neededWidth: 400 }])
+  })
+
+  it('does not judge hidden images or SVG', async () => {
+    const hidden = new FakeImage()
+    hidden.clientWidth = 0
+    const svg = new FakeImage()
+    svg.src = 'https://cdn.example.com/logo.svg'
+    svg.currentSrc = svg.src
+    start()
+    dispatchImage(hidden, 'load')
+    dispatchImage(svg, 'load')
+    await settle()
+    expect(reports).toMatchObject([{ oversized: null }, { oversized: null }])
+  })
+
+  it('ignores inline images and images outside the selector', async () => {
+    const inline = new FakeImage()
+    inline.currentSrc = 'data:image/gif;base64,AAAA'
+    const unmatched = new FakeImage()
+    unmatched.matching = false
+    start()
+    dispatchImage(inline, 'load')
+    dispatchImage(unmatched, 'load')
+    await settle()
+    expect(reports).toEqual([])
+  })
+
+  it('reports images that finished before start exactly once', async () => {
+    const loaded = new FakeImage()
+    loaded.complete = true
+    const failed = new FakeImage()
+    Object.assign(failed, { complete: true, naturalHeight: 0, naturalWidth: 0 })
+    failed.decode = () => Promise.reject(new Error('broken'))
+    page.images = [loaded, failed, new FakeImage()]
+    start()
+    dispatchImage(loaded, 'load')
+    dispatchImage(failed, 'error')
+    await settle()
+    expect(reports.map(({ type }) => type)).toEqual(['load', 'error'])
+  })
+
+  it('reports an image LCP once, when the page is hidden', async () => {
+    const image = new FakeImage()
+    start()
+    const [observer] = FakeObserver.instances
+    observer.records = [
+      { element: image, size: 80_000, startTime: 700, url: PRIVATE_URL },
+    ]
+    page.dispatchEvent(new Event('visibilitychange'))
+    page.visibilityState = 'hidden'
+    page.dispatchEvent(new Event('visibilitychange'))
+    view.dispatchEvent(new Event('pagehide'))
+    await settle()
+    expect(reports).toEqual([
+      {
+        area: 80_000,
+        imageId: 1,
+        label: null,
+        lazy: false,
+        timeMs: 600,
+        type: 'lcp',
+      },
+    ])
+    expect(observer.connected).toBe(false)
+  })
+
+  it('does not report an image that text overtook as LCP', async () => {
+    start()
+    FakeObserver.instances[0].records = [
+      { element: new FakeImage(), size: 10, startTime: 1 },
+      { element: {}, size: 20, startTime: 2 },
+    ]
+    view.dispatchEvent(new Event('pagehide'))
+    await settle()
+    expect(reports).toEqual([])
+  })
+
+  it('works without optional browser APIs', async () => {
+    vi.stubGlobal('PerformanceObserver', undefined)
+    vi.stubGlobal('performance', undefined)
+    const stop = start()
+    dispatchImage(new FakeImage(), 'load')
+    await settle()
+    expect(reports).toMatchObject([{ durationMs: null, type: 'load' }])
+    expect(stop).not.toThrow()
+  })
+
+  it('removes everything and drops pending reports on stop', async () => {
+    const image = new FakeImage()
+    const stop = start()
+    expect(page.listenerCount).toBe(3)
+    dispatchImage(image, 'load')
+    stop()
+    expect(page.listenerCount).toBe(0)
+    expect(view.listenerCount).toBe(0)
+    stop()
+    dispatchImage(image, 'error')
+    page.visibilityState = 'hidden'
+    page.dispatchEvent(new Event('visibilitychange'))
+    await settle()
+    expect(reports).toEqual([])
+    expect(FakeObserver.instances[0].connected).toBe(false)
+  })
+
+  it('lets a callback stop the monitor during the first scan', async () => {
+    page.images = [new FakeImage(), new FakeImage()]
+    for (const image of page.images) {
+      image.complete = true
+    }
+    const onReport = vi.fn(() => stop())
+    const stop = startImageMonitor({ onReport })
+    await settle()
+    expect(onReport).toHaveBeenCalledTimes(1)
+  })
+})
