@@ -1,12 +1,16 @@
 import { z } from 'zod'
 
-const ENCODED_QUERY = /%3f/i
+const ENCODED_QUERY = /%(?:25)*3f/i
 const bytes = z.number().nonnegative().max(Number.MAX_SAFE_INTEGER)
 const lighthouse = z.object({
   finalDisplayedUrl: z.string().optional(),
   finalUrl: z.string().optional(),
   requestedUrl: z.string().optional(),
-  configSettings: z.object({ formFactor: z.string().optional() }).optional(),
+  configSettings: z
+    .object({
+      formFactor: z.enum(['mobile', 'desktop']).optional().catch(undefined),
+    })
+    .optional(),
   runtimeError: z.unknown().optional(),
   audits: z.object({
     'image-delivery-insight': z.object({

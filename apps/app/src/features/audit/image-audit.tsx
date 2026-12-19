@@ -1,84 +1,211 @@
 import { Link } from '@tanstack/react-router'
-import { ArrowRightIcon, FileJsonIcon, ScanSearchIcon } from 'lucide-react'
-import { useRef, useState } from 'react'
+import dayjs from 'dayjs'
+import {
+  ArrowRightIcon,
+  CircleAlertIcon,
+  CircleCheckIcon,
+  DownloadIcon,
+  FileJsonIcon,
+  ScanSearchIcon,
+} from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Spinner } from '@/components/ui/spinner'
+import { AuditResult } from '@/features/audit/audit-result'
 import { SiteFooter, SiteHeader } from '@/features/blog/blog-chrome'
+import { createAuditReport } from '@/helpers/audit/create-audit-report'
 import { readImageAudit } from '@/helpers/audit/read-image-audit'
-import { humanBytes } from '@/shared/format'
+import { cn } from '@/lib/cn/utils'
+
+const LOCAL_FALLBACK = 'or open a local Lighthouse report.'
+const DEVICES = { mobile: 'Mobile', desktop: 'Desktop' }
+
+type Device = keyof typeof DEVICES
+type AuditRun = { source: Device | 'local' } & (
+  | { status: 'pending' }
+  | { status: 'done'; audit: ReturnType<typeof readImageAudit> }
+  | { status: 'error'; error: string }
+)
 
 export function ImageAudit() {
-  const [result, setResult] = useState<ReturnType<typeof readImageAudit>>()
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [limit, setLimit] = useState(10)
+  const [runs, setRuns] = useState<AuditRun[]>([])
+  const [formError, setFormError] = useState('')
   const file = useRef<HTMLInputElement>(null)
-  async function inspect(input: File | FormData) {
-    setError('')
-    setResult(undefined)
-    setLimit(10)
-    setBusy(true)
-    try {
-      if (input instanceof File) {
-        if (input.size > 20 * 1024 * 1024) {
-          throw new Error('Choose a JSON report smaller than 20 MB.')
+  const results = useRef<HTMLElement>(null)
+  const page = useRef('')
+  // Only the current request may write results. Cancel and unmount clear it.
+  const request = useRef<AbortController>(undefined)
+  const busy = runs.some((run) => run.status === 'pending')
+  const labeledRuns = runs.map((run) => {
+    const audit = run.status === 'done' ? run.audit : undefined
+    let label = 'Local report'
+    if (run.source !== 'local') {
+      label = DEVICES[run.source]
+    } else if (audit?.device) {
+      label = `Local report, ${audit.device}`
+    }
+    return { ...run, audit, label }
+  })
+  const hasResult = labeledRuns.some((run) => run.audit)
+
+  useEffect(
+    () => () => {
+      request.current?.abort()
+      request.current = undefined
+    },
+    [],
+  )
+
+  async function auditDevices(devices: Device[]) {
+    const controller = new AbortController()
+    request.current = controller
+    // The control that started this is disabled or removed, so keep focus here.
+    results.current?.focus({ preventScroll: true })
+    const timer = setTimeout(() => controller.abort(), 90_000)
+    await Promise.all(
+      devices.map(async (source) => {
+        const endpoint = new URL(
+          'https://www.googleapis.com/pagespeedonline/v5/runPagespeed',
+        )
+        endpoint.searchParams.set('url', page.current)
+        endpoint.searchParams.set('strategy', source)
+        endpoint.searchParams.set('locale', 'en')
+        let error = `Could not reach Google PageSpeed. Check your connection and retry, ${LOCAL_FALLBACK}`
+        let audit: ReturnType<typeof readImageAudit> | undefined
+        try {
+          const response = await fetch(endpoint, {
+            credentials: 'omit',
+            referrerPolicy: 'no-referrer',
+            signal: controller.signal,
+          })
+          if (response.ok) {
+            error = `PageSpeed returned no usable image data for this run. Retry, ${LOCAL_FALLBACK}`
+            audit = readImageAudit(await response.json())
+          } else if (response.status === 429) {
+            error = `Google’s public audit quota is full. Try later, ${LOCAL_FALLBACK}`
+          } else {
+            error = `PageSpeed could not analyze this address. Check that the page is public, ${LOCAL_FALLBACK}`
+          }
+        } catch {
+          if (controller.signal.aborted) {
+            error = `PageSpeed did not finish within 90 seconds. Retry, ${LOCAL_FALLBACK}`
+          }
         }
-        setResult(readImageAudit(JSON.parse(await input.text())))
-        return
-      }
-      const value = String(input.get('page')).trim()
-      if (!URL.canParse(value)) {
-        throw new Error('Enter the full public URL including https://.')
-      }
-      const page = new URL(value)
-      if (
-        !['https:', 'http:'].includes(page.protocol) ||
-        page.username ||
-        page.password ||
-        page.search ||
-        page.hash ||
-        !page.hostname.includes('.')
-      ) {
-        throw new Error(
-          'Enter a public HTTP or HTTPS address without credentials, query parameters or fragments. For other pages, use a local report.',
+        if (request.current !== controller) {
+          return
+        }
+        const finished: AuditRun = audit
+          ? { source, status: 'done', audit }
+          : { source, status: 'error', error }
+        setRuns((current) =>
+          current.map((run) => (run.source === source ? finished : run)),
         )
-      }
-      const endpoint = new URL(
-        'https://www.googleapis.com/pagespeedonline/v5/runPagespeed',
+      }),
+    )
+    clearTimeout(timer)
+  }
+
+  function submitPage(input: FormData) {
+    setFormError('')
+    setRuns([])
+    const value = String(input.get('page')).trim()
+    if (!URL.canParse(value)) {
+      setFormError('Enter the full public URL including https://.')
+      return
+    }
+    const url = new URL(value)
+    if (
+      !['https:', 'http:'].includes(url.protocol) ||
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash ||
+      !url.hostname.includes('.')
+    ) {
+      setFormError(
+        'Enter a public HTTP or HTTPS address without credentials, query parameters or fragments. For other pages, use a local report.',
       )
-      endpoint.searchParams.set('url', page.href)
-      endpoint.searchParams.set('strategy', String(input.get('device')))
-      endpoint.searchParams.set('locale', 'en')
-      const response = await fetch(endpoint, {
-        credentials: 'omit',
-        referrerPolicy: 'no-referrer',
-        signal: AbortSignal.timeout(90_000),
-      })
-      if (!response.ok) {
-        throw new Error(
-          response.status === 429
-            ? 'Google’s public audit quota is full. Try later or open a local Lighthouse report.'
-            : 'PageSpeed could not analyze this address. Verify the public page or use a local report.',
-        )
+      return
+    }
+    page.current = url.href
+    const choice = input.get('device')
+    const devices = (['mobile', 'desktop'] as const).filter(
+      (device) => choice === 'both' || choice === device,
+    )
+    setRuns(devices.map((source) => ({ source, status: 'pending' })))
+    auditDevices(devices)
+  }
+
+  function retryDevice(source: Device) {
+    setRuns((current) =>
+      current.map((run) =>
+        run.source === source ? { source, status: 'pending' } : run,
+      ),
+    )
+    auditDevices([source])
+  }
+
+  function cancelAudit() {
+    request.current?.abort()
+    request.current = undefined
+    results.current?.focus({ preventScroll: true })
+    setRuns((current) =>
+      current.map((run) =>
+        run.status === 'pending'
+          ? { ...run, status: 'error', error: 'Canceled before it finished.' }
+          : run,
+      ),
+    )
+  }
+
+  async function openReport(report: File) {
+    const controller = new AbortController()
+    request.current = controller
+    setFormError('')
+    setRuns([{ source: 'local', status: 'pending' }])
+    results.current?.focus({ preventScroll: true })
+    let finished: AuditRun
+    try {
+      if (report.size > 20 * 1024 * 1024) {
+        throw new Error('Choose a JSON report smaller than 20 MB.')
       }
-      setResult(readImageAudit(await response.json()))
+      finished = {
+        source: 'local',
+        status: 'done',
+        audit: readImageAudit(JSON.parse(await report.text())),
+      }
     } catch (e) {
+      let error = 'Could not read this file. Choose it again.'
       if (e instanceof SyntaxError) {
-        setError(
-          'This file is not valid JSON. Save the Lighthouse report as JSON instead of HTML.',
-        )
+        error =
+          'This file is not valid JSON. Save the Lighthouse report as JSON instead of HTML.'
       } else if (e instanceof Error && e.name === 'Error') {
-        setError(e.message)
-      } else {
-        setError(
-          'Could not complete the audit. Try again or open a local Lighthouse report.',
-        )
+        error = e.message
       }
-    } finally {
-      setBusy(false)
+      finished = { source: 'local', status: 'error', error }
+    }
+    if (request.current === controller) {
+      setRuns([finished])
     }
   }
+
+  function downloadReport() {
+    const date = dayjs().format('YYYY-MM-DD')
+    const url = URL.createObjectURL(
+      new Blob([createAuditReport(labeledRuns, date)], {
+        type: 'text/markdown;charset=utf-8',
+      }),
+    )
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `image-audit-${date}.md`
+    link.click()
+    // Safari reads the blob after click() returns.
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+
   return (
     <div className="min-h-svh bg-background">
       <SiteHeader />
@@ -102,13 +229,14 @@ export function ImageAudit() {
             className="space-y-3 p-5 sm:p-6"
             onSubmit={(event) => {
               event.preventDefault()
-              inspect(new FormData(event.currentTarget))
+              submitPage(new FormData(event.currentTarget))
             }}
           >
             <Label htmlFor="page">Public page URL</Label>
-            <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+            <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
               <Input
-                aria-describedby="notice"
+                aria-describedby={formError ? 'page-error notice' : 'notice'}
+                aria-invalid={formError ? true : undefined}
                 autoComplete="off"
                 disabled={busy}
                 id="page"
@@ -117,26 +245,48 @@ export function ImageAudit() {
                 required
                 type="url"
               />
-              <select
-                aria-label="Device"
-                className="h-9 rounded-md border bg-background px-3 text-sm"
-                disabled={busy}
-                name="device"
-              >
-                <option value="mobile">Mobile</option>
-                <option value="desktop">Desktop</option>
-              </select>
               <Button disabled={busy} type="submit">
                 Analyze page <ArrowRightIcon />
               </Button>
             </div>
+            {formError ? (
+              <p
+                className="text-destructive text-sm"
+                id="page-error"
+                role="alert"
+              >
+                {formError}
+              </p>
+            ) : null}
+            <fieldset className="flex flex-wrap gap-2" disabled={busy}>
+              <legend className="mb-2 font-medium text-sm">Device</legend>
+              {[
+                ['mobile', 'Mobile'],
+                ['desktop', 'Desktop'],
+                ['both', 'Mobile and desktop'],
+              ].map(([value, label]) => (
+                <label
+                  className="flex min-h-10 cursor-pointer items-center gap-2 rounded-md border bg-background px-3 text-sm has-disabled:cursor-not-allowed has-checked:border-primary has-disabled:opacity-60"
+                  key={value}
+                >
+                  <input
+                    className="accent-primary"
+                    defaultChecked={value === 'mobile'}
+                    name="device"
+                    type="radio"
+                    value={value}
+                  />
+                  {label}
+                </label>
+              ))}
+            </fieldset>
             <p
               className="text-muted-foreground text-xs leading-relaxed"
               id="notice"
             >
               Analyze page sends this URL to Google PageSpeed Insights. Use
               public pages only. A run can take up to 90 seconds and depends on
-              the shared Google quota.
+              the shared Google quota. Mobile and desktop together use two runs.
             </p>
           </form>
           <div className="flex flex-wrap items-center justify-between gap-4 border-t bg-muted/30 p-5 sm:p-6">
@@ -174,7 +324,7 @@ export function ImageAudit() {
                 const report = e.currentTarget.files?.[0]
                 e.currentTarget.value = ''
                 if (report) {
-                  inspect(report)
+                  openReport(report)
                 }
               }}
               ref={file}
@@ -190,96 +340,118 @@ export function ImageAudit() {
             </Button>
           </div>
         </div>
-        <div className="mt-5 text-sm" role="status">
-          {busy ? 'Checking image delivery…' : null}
-          {error ? <p className="text-destructive">{error}</p> : null}
-          {result ? (
-            <p className="font-medium">
-              Audit complete for {result.host}{' '}
-              {result.device && ` · ${result.device}`}
-            </p>
-          ) : null}
-        </div>
-        {result ? (
-          <section className="mt-4">
-            <div className="grid gap-4 rounded-xl border bg-muted/30 p-5 sm:grid-cols-3">
-              {[
-                ['Potential savings', humanBytes(result.savings)],
-                ['Flagged images', result.images.length],
-                [
-                  'Page LCP (lab)',
-                  result.lcp === undefined
-                    ? 'Unavailable'
-                    : `${(result.lcp / 1000).toFixed(2)} s`,
-                ],
-              ].map(([label, value]) => (
-                <div key={label}>
-                  <p className="text-muted-foreground text-sm">{label}</p>
-                  <p className="font-semibold text-2xl tracking-tight">
-                    {value}
-                  </p>
-                </div>
-              ))}
-            </div>
-            <p className="my-4 text-muted-foreground text-xs">
-              Lighthouse estimates for this page load. Actual savings depend on
-              the delivered image and quality settings. Page LCP measures the
-              largest visible content and may include text.
-            </p>
-            {result.images.length === 0 ? (
-              <p>
-                Lighthouse flagged no image delivery opportunities in this run.
-                Check the other device size and pages with galleries.
-              </p>
-            ) : (
-              <>
-                <h2 className="font-semibold text-xl">Where to start</h2>
-                <ol className="divide-y">
-                  {result.images.slice(0, limit).map((item) => (
-                    <li className="py-4" key={item.index}>
-                      <div className="flex flex-wrap items-baseline justify-between gap-2">
-                        <span className="min-w-0 font-mono text-sm [overflow-wrap:anywhere]">
-                          {item.name}
-                        </span>
-                        <strong className="text-foreground text-sm">
-                          Save up to {humanBytes(item.savings)} of{' '}
-                          {humanBytes(item.bytes)}
-                        </strong>
-                      </div>
-                      {item.reasons.map((reason) => (
-                        <p
-                          className="mt-2 text-muted-foreground text-sm [overflow-wrap:anywhere]"
-                          key={reason}
-                        >
-                          {reason}
-                        </p>
-                      ))}
-                    </li>
-                  ))}
-                </ol>
-                {limit < result.images.length ? (
-                  <Button
-                    onClick={() => setLimit(limit + 10)}
-                    variant="outline"
-                  >
-                    Show more images
-                  </Button>
+        <section
+          aria-label="Audit results"
+          className="mt-6 outline-none"
+          ref={results}
+          tabIndex={-1}
+        >
+          <div className="space-y-2 text-sm" role="status">
+            {labeledRuns.map((run) => (
+              <p className="flex items-start gap-2" key={run.source}>
+                {run.status === 'pending' ? (
+                  <Spinner aria-hidden className="mt-0.5 shrink-0" />
                 ) : null}
-              </>
-            )}
-            <div className="mt-6 rounded-xl border p-5">
-              <h2 className="font-semibold text-lg">Verify your fix</h2>
-              <p className="mt-2 mb-4 text-sm">
-                Match responsive widths to the actual layout, try WebP or AVIF,
-                then rerun the same page and device. Compare the image visually
-                before keeping the change.
+                {run.status === 'done' ? (
+                  <CircleCheckIcon className="mt-0.5 size-4 shrink-0" />
+                ) : null}
+                {run.status === 'error' ? (
+                  <CircleAlertIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
+                ) : null}
+                <span className="min-w-0 [overflow-wrap:anywhere]">
+                  <strong className="font-medium">{run.label}:</strong>{' '}
+                  {run.status === 'pending' ? 'checking image delivery…' : null}
+                  {run.status === 'done'
+                    ? `audit complete for ${run.audit?.host}`
+                    : null}
+                  {run.status === 'error' ? (
+                    <span className="text-destructive">{run.error}</span>
+                  ) : null}
+                </span>
               </p>
-              <a className={buttonVariants()} href="/docs/frameworks">
-                Choose your framework <ArrowRightIcon />
-              </a>
-            </div>
-          </section>
-        ) : null}
+            ))}
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2 empty:hidden">
+            {busy && runs[0].source !== 'local' ? (
+              <Button onClick={cancelAudit} variant="outline">
+                Cancel
+              </Button>
+            ) : null}
+            {busy
+              ? null
+              : runs.map(({ source, status }) =>
+                  status === 'error' && source !== 'local' ? (
+                    <Button
+                      key={source}
+                      onClick={() => retryDevice(source)}
+                      variant="outline"
+                    >
+                      Retry {source}
+                    </Button>
+                  ) : null,
+                )}
+            {hasResult && !busy ? (
+              <Button
+                aria-describedby="download-notice"
+                onClick={downloadReport}
+                variant="outline"
+              >
+                <DownloadIcon />
+                Download report
+              </Button>
+            ) : null}
+          </div>
+          {hasResult ? (
+            <>
+              {busy ? null : (
+                <p
+                  className="mt-2 text-muted-foreground text-xs"
+                  id="download-notice"
+                >
+                  A Markdown checklist for your team, created in your browser.
+                  It includes host names and plain image file names, but leaves
+                  out page paths, image paths and query strings.
+                </p>
+              )}
+              <div
+                className={cn(
+                  'mt-6 grid gap-8',
+                  runs.length > 1 && 'lg:grid-cols-2',
+                )}
+              >
+                {labeledRuns.map((run) =>
+                  run.audit ? (
+                    <AuditResult
+                      audit={run.audit}
+                      key={run.source}
+                      label={run.label}
+                    />
+                  ) : null,
+                )}
+              </div>
+              <p className="mt-6 text-muted-foreground text-xs leading-relaxed">
+                Savings are Lighthouse estimates of bytes, not a predicted LCP
+                change. Actual savings depend on the delivered image and quality
+                settings. Page LCP was measured in one lab run and may be text
+                instead of an image.
+                {runs.length > 1
+                  ? ' Mobile and desktop are separate page loads. The same image can appear in both, so do not add their savings together.'
+                  : null}
+              </p>
+              <div className="mt-6 rounded-xl border p-5">
+                <h2 className="font-semibold text-lg">Verify your fix</h2>
+                <p className="mt-2 mb-4 text-sm">
+                  Match responsive widths to the actual layout, try WebP or
+                  AVIF, then rerun the same page and device. Compare the image
+                  visually before keeping the change.
+                </p>
+                <a className={buttonVariants()} href="/docs/frameworks">
+                  Choose your framework <ArrowRightIcon />
+                </a>
+              </div>
+            </>
+          ) : null}
+        </section>
         <div className="mt-8 flex flex-wrap gap-6 text-sm">
           <Link
             className="underline underline-offset-4"
