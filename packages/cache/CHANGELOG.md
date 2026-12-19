@@ -1,5 +1,11 @@
 # @keenpix/cache
 
+## 0.0.6
+
+### Patch Changes
+
+- @keenpix/transform@0.0.6
+
 ## 0.0.5
 
 ### Patch Changes

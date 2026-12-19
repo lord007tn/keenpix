@@ -1,5 +1,12 @@
 # @keenpix/docs
 
+## 0.7.0
+
+### Minor Changes
+
+- Opt in to unexpected image movement reports with `onLayoutShift`. Each shift carries one score and the IDs of affected images, with no URLs or element references.
+- Enable `includeLcpPhases` to see how much of an image's Largest Contentful Paint came from the document response, loading delay, image load and render delay. Missing or ambiguous timing stays unknown.
+
 ## 0.6.0
 
 ### Minor Changes

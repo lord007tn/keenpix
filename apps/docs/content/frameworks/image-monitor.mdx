@@ -15,6 +15,7 @@ makes no network requests, sets no cookies, and stores nothing in the browser.
 
 The monitor is part of `@keenpix/core`, version 0.4.0 or later. It has no dependencies and
 works with any framework, or with none.
+The optional layout shift and LCP timing features require version 0.7.0 or later.
 
 ```bash
 pnpm add @keenpix/core
@@ -80,6 +81,7 @@ function on each render restarts the monitor and reports loaded images again.
 | Option | Default | Use |
 | --- | --- | --- |
 | `onReport` | Required | Receives load, error and LCP reports. |
+| `includeLcpPhases` | `false` | Include a timing breakdown on the final image LCP report. |
 | `onLayoutShift` | Off | Receive unexpected shifts that moved a monitored image. |
 | `selector` | `img` | Choose which images to monitor, for example `img[data-keenpix-label]`. |
 | `root` | `document` | Monitor one element or an open shadow root. |
@@ -143,6 +145,45 @@ Largest Contentful Paint element is a monitored image. If `lazy` is `true`, remo
 
 To send this report to your own server, use `navigator.sendBeacon` inside `onReport`. A
 normal request can be canceled while the page closes.
+
+### Find what delayed the largest image
+
+Enable the timing breakdown when starting the monitor after consent.
+
+```ts
+import { startImageMonitor } from '@keenpix/core/monitor'
+
+const stop = startImageMonitor({
+  includeLcpPhases: true,
+  onReport(report) {
+    if (report.type === 'lcp' && report.phases) {
+      console.table(report.phases)
+    }
+  },
+})
+```
+
+Check which phase accounts for most of the wait. Repeat the measurement after
+changing one thing at a time.
+
+| Field in `phases` | What to investigate |
+| --- | --- |
+| `timeToFirstByteMs` | If the document takes a long time to start arriving, check server response time, redirects and document caching. |
+| `resourceLoadDelayMs` | If the image starts late, expose it in the initial HTML. Check lazy loading, resource priority and whether a preload matches the selected candidate. |
+| `resourceLoadDurationMs` | If loading takes most of the time, check transfer size, selected width and cache reuse. |
+| `elementRenderDelayMs` | If the image arrived well before paint, check hidden states, render-blocking styles and main-thread work. |
+
+These [four intervals](https://web.dev/articles/optimize-lcp)
+add up to the reported `timeMs`. An early preload can overlap the document
+response. The breakdown counts overlapping time once and excludes time before
+prerender activation. If the browser hides `requestStart` for a cross-origin
+image, the monitor uses the [resource fetch start](https://developer.mozilla.org/en-US/docs/Web/API/PerformanceResourceTiming)
+instead. Connection setup can then contribute to the resource load duration.
+
+Without the option, the report omits `phases`. When requested, `phases` can
+be `null` if paint timing is unavailable, the source changed or resource
+timing records are missing or ambiguous. The total remains available. Keep
+these samples separate from measured zero-length phases.
 
 ### Unexpected layout shifts
 

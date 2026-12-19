@@ -1,6 +1,6 @@
 {
   "name": "@keenpix/preact",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Keenpix image props for Preact.",
   "homepage": "https://keenpix.com",
   "repository": {

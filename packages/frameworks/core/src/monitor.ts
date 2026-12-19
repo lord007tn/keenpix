@@ -1,4 +1,6 @@
 export interface ImageMonitorOptions {
+  /** Include an image LCP timing breakdown when the browser exposes it. */
+  includeLcpPhases?: boolean
   /** Opt in to unexpected shifts that moved one or more monitored images. */
   onLayoutShift?: (report: ImageLayoutShiftReport) => void
   /** Receives load, error and LCP reports. The monitor never stores or sends them. */
@@ -64,6 +66,13 @@ export interface ImageMonitorErrorReport extends ImageMonitorRequestReport {
 export interface ImageMonitorLcpReport extends ImageMonitorReportBase {
   /** Visible area in CSS pixels, as measured by the browser. */
   area: number
+  /** Omitted by default. Null if the timings cannot be matched reliably. */
+  phases?: {
+    timeToFirstByteMs: number
+    resourceLoadDelayMs: number
+    resourceLoadDurationMs: number
+    elementRenderDelayMs: number
+  } | null
   /** Largest Contentful Paint time since navigation or activation. */
   timeMs: number
   type: 'lcp'
@@ -91,7 +100,9 @@ export type ImageMonitorReport =
 
 interface LargestContentfulPaintEntry extends PerformanceEntry {
   element: Element | null
+  renderTime: number
   size: number
+  url: string
 }
 
 const HTTP_URL = /^https?:/i
@@ -99,6 +110,58 @@ const LABEL = /^[a-z0-9][a-z0-9_-]{0,63}$/i
 const SRCSET_CANDIDATE =
   /([^\s,]\S*[^\s,]|[^\s,])(?:\s+(\d*\.?\d+(?:e[+-]?\d+)?)([wx]))?(?=\s|,|$)/gi
 const LCP_ENTRY_TYPE = 'largest-contentful-paint'
+
+function measureLcpPhases(
+  paint: LargestContentfulPaintEntry,
+  currentSrc: string,
+  activation: number,
+  responseStart?: number,
+) {
+  if (
+    !responseStart ||
+    responseStart > paint.startTime ||
+    !paint.renderTime ||
+    paint.url !== currentSrc ||
+    !performance.getEntriesByName
+  ) {
+    return null
+  }
+  // Another fetch of this URL may have started after the image was painted.
+  const matches = (
+    performance.getEntriesByName(
+      paint.url,
+      'resource',
+    ) as PerformanceResourceTiming[]
+  ).filter(
+    (entry) =>
+      entry.startTime <= paint.startTime &&
+      (entry.initiatorType === 'img' ||
+        entry.initiatorType === 'link' ||
+        entry.initiatorType === 'early-hints'),
+  )
+  const [resource] = matches
+  if (matches.length !== 1 || !resource) {
+    return null
+  }
+
+  // Cross-origin timing can hide requestStart. The fetch start remains visible.
+  const start = resource.requestStart || resource.startTime
+  const end = resource.responseEnd
+  if (!(start >= 0 && end > 0 && start <= end && end <= paint.startTime)) {
+    return null
+  }
+  // Early hints and prerendering can overlap the document response. Charge
+  // overlapping time only once and exclude everything before activation.
+  const firstByte = Math.max(activation, responseStart)
+  const loadStart = Math.max(firstByte, start)
+  const loadEnd = Math.max(loadStart, end)
+  return {
+    timeToFirstByteMs: firstByte - activation,
+    resourceLoadDelayMs: loadStart - firstByte,
+    resourceLoadDurationMs: loadEnd - loadStart,
+    elementRenderDelayMs: Math.max(0, paint.startTime - loadEnd),
+  }
+}
 
 function parseSrcset(srcset: string, baseUrl: string) {
   return [...srcset.matchAll(SRCSET_CANDIDATE)].flatMap(
@@ -469,16 +532,24 @@ export function startImageMonitor(options: ImageMonitorOptions) {
       image.matches(selector) &&
       HTTP_URL.test(image.currentSrc)
     ) {
-      const navigation = performance.getEntriesByType('navigation').at(0) as
+      const navigation = performance.getEntriesByType?.('navigation').at(0) as
         | (PerformanceNavigationTiming & { activationStart?: number })
         | undefined
+      const activation = navigation?.activationStart ?? 0
       emit({
         ...identify(image),
         area: lcpEntry.size,
-        timeMs: Math.max(
-          0,
-          lcpEntry.startTime - (navigation?.activationStart ?? 0),
-        ),
+        timeMs: Math.max(0, lcpEntry.startTime - activation),
+        ...(options.includeLcpPhases
+          ? {
+              phases: measureLcpPhases(
+                lcpEntry,
+                image.currentSrc,
+                activation,
+                navigation?.responseStart,
+              ),
+            }
+          : {}),
         type: 'lcp',
       })
     }

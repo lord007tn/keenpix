@@ -1,5 +1,15 @@
 # @keenpix/app
 
+## 0.7.0
+
+### Patch Changes
+
+- Updated dependencies
+  - @keenpix/core@0.7.0
+  - @keenpix/docs@0.7.0
+  - @keenpix/transform@0.0.6
+  - @keenpix/cache@0.0.6
+
 ## 0.6.0
 
 ### Minor Changes

@@ -1,5 +1,13 @@
 # @keenpix/vitepress
 
+## 0.7.0
+
+### Patch Changes
+
+- Updated dependencies
+  - @keenpix/core@0.7.0
+  - @keenpix/vue@0.7.0
+
 ## 0.6.0
 
 ### Patch Changes

@@ -71,6 +71,7 @@ let page: FakeTarget
 let view: FakeTarget
 let reports: ImageMonitorReport[]
 let resources: Record<string, number | string>[]
+let navigation: { activationStart: number; responseStart: number }
 
 function dispatchImage(image: FakeImage, type: string) {
   const event = new Event(type)
@@ -92,6 +93,7 @@ beforeEach(() => {
   view = Object.assign(new FakeTarget(), { devicePixelRatio: 1 })
   reports = []
   resources = []
+  navigation = { activationStart: 100, responseStart: 200 }
   FakeObserver.instances = []
   vi.stubGlobal('document', page)
   vi.stubGlobal('window', view)
@@ -101,7 +103,7 @@ beforeEach(() => {
   vi.stubGlobal('performance', {
     getEntriesByName: (name: string) =>
       resources.filter((entry) => entry.name === name),
-    getEntriesByType: () => [{ activationStart: 100 }],
+    getEntriesByType: () => [navigation],
   })
 })
 
@@ -394,6 +396,161 @@ describe('startImageMonitor', () => {
     view.dispatchEvent(new Event('pagehide'))
     await settle()
     expect(reports).toEqual([])
+  })
+
+  it.each([
+    {
+      requestStart: 350,
+      startTime: 320,
+      responseEnd: 580,
+      delay: 150,
+      load: 230,
+      render: 120,
+    },
+    {
+      requestStart: 0,
+      startTime: 320,
+      responseEnd: 580,
+      delay: 120,
+      load: 260,
+      render: 120,
+    },
+    {
+      requestStart: 40,
+      startTime: 30,
+      responseEnd: 175,
+      delay: 0,
+      load: 0,
+      render: 500,
+    },
+  ])('attributes the image paint once after activation for requestStart $requestStart', async ({
+    requestStart,
+    startTime,
+    responseEnd,
+    delay,
+    load,
+    render,
+  }) => {
+    const image = new FakeImage()
+    resources = [
+      {
+        name: PRIVATE_URL,
+        initiatorType: 'link',
+        startTime,
+        requestStart,
+        responseEnd,
+      },
+    ]
+    start({ includeLcpPhases: true })
+    dispatchImage(image, 'load')
+    FakeObserver.instances[0].records = [
+      {
+        element: image,
+        size: 80_000,
+        startTime: 700,
+        renderTime: 700,
+        url: PRIVATE_URL,
+      },
+    ]
+    view.dispatchEvent(new Event('pagehide'))
+    await settle()
+    expect(reports).toMatchObject([
+      { type: 'load', imageId: 1 },
+      {
+        type: 'lcp',
+        imageId: 1,
+        timeMs: 600,
+        phases: {
+          timeToFirstByteMs: 100,
+          resourceLoadDelayMs: delay,
+          resourceLoadDurationMs: load,
+          elementRenderDelayMs: render,
+        },
+      },
+    ])
+    expect(JSON.stringify(reports)).not.toMatch(PRIVATE_TEXT)
+  })
+
+  it('ignores later requests for the same URL and excludes prerender time', async () => {
+    navigation = { activationStart: 400, responseStart: 190 }
+    const image = new FakeImage()
+    resources = [
+      {
+        name: PRIVATE_URL,
+        initiatorType: 'img',
+        startTime: 200,
+        responseEnd: 520,
+      },
+      {
+        name: PRIVATE_URL,
+        initiatorType: 'img',
+        startTime: 760,
+        responseEnd: 910,
+      },
+    ]
+    start({ includeLcpPhases: true })
+    FakeObserver.instances[0].records = [
+      {
+        element: image,
+        size: 80_000,
+        startTime: 700,
+        renderTime: 700,
+        url: PRIVATE_URL,
+      },
+    ]
+    view.dispatchEvent(new Event('pagehide'))
+    await settle()
+    expect(reports).toMatchObject([
+      {
+        timeMs: 300,
+        phases: {
+          timeToFirstByteMs: 0,
+          resourceLoadDelayMs: 0,
+          resourceLoadDurationMs: 120,
+          elementRenderDelayMs: 180,
+        },
+      },
+    ])
+  })
+
+  it.each([
+    'missing',
+    'duplicate',
+    'later',
+    'changed',
+    'no-paint',
+    'unrelated',
+  ])('keeps LCP but omits uncertain attribution for %s timing', async (reason) => {
+    const image = new FakeImage()
+    const resource = {
+      name: PRIVATE_URL,
+      initiatorType: reason === 'unrelated' ? 'fetch' : 'img',
+      startTime: 300,
+      requestStart: 0,
+      responseEnd: reason === 'later' ? 810 : 500,
+    }
+    if (reason !== 'missing') {
+      resources.push(resource)
+    }
+    if (reason === 'duplicate') {
+      resources.push({ ...resource })
+    }
+    start({ includeLcpPhases: true })
+    FakeObserver.instances[0].records = [
+      {
+        element: image,
+        size: 80_000,
+        startTime: 700,
+        renderTime: reason === 'no-paint' ? 0 : 700,
+        url: PRIVATE_URL,
+      },
+    ]
+    if (reason === 'changed') {
+      image.currentSrc = 'https://example.net/replacement.jpg'
+    }
+    view.dispatchEvent(new Event('pagehide'))
+    await settle()
+    expect(reports).toMatchObject([{ type: 'lcp', timeMs: 600, phases: null }])
   })
 
   it('emits one anonymous shift for the affected images and keeps their load IDs', async () => {
