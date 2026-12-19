@@ -1,5 +1,14 @@
 # @keenpix/transform-app
 
+## 0.7.1
+
+### Patch Changes
+
+- Allow up to 64 live variants to wait for the existing eight slots. Skip expired waits at handoff and report queue pressure through the private health endpoint.
+- Updated dependencies
+  - @keenpix/transform@0.0.7
+  - @keenpix/cache@0.0.7
+
 ## 0.7.0
 
 ### Patch Changes

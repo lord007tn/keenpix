@@ -1,5 +1,11 @@
 # @keenpix/worker
 
+## 0.7.1
+
+### Patch Changes
+
+- Align with the platform release. No changes to runtime behavior.
+
 ## 0.7.0
 
 - Align with the platform release. No changes to runtime behavior.

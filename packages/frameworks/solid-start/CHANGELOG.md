@@ -1,5 +1,13 @@
 # @keenpix/solid-start
 
+## 0.7.1
+
+### Patch Changes
+
+- Updated dependencies
+  - @keenpix/core@0.7.1
+  - @keenpix/solid@0.7.1
+
 ## 0.7.0
 
 ### Patch Changes

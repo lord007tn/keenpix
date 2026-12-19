@@ -2,6 +2,12 @@
 
 All notable changes to Keenpix are documented here.
 
+## [v0.7.1] - 2026-12-19
+
+- Rank Top images independently by requests and delivered bytes, separate source hosts and keep the selected metric across project changes.
+- Queue up to 64 live image variants per transform process while keeping eight active slots and a 2.5-second wait limit.
+- Check the private transform health endpoint for queue depth, immediate refusals, expired waits and deferred prewarms.
+
 ## [v0.7.0] - 2026-12-19
 
 - Opt in to `onLayoutShift` in `@keenpix/core/monitor` to identify images that moved together. Each unexpected shift has one score.
