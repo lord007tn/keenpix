@@ -1,5 +1,23 @@
 # @keenpix/app
 
+## 0.6.0
+
+### Minor Changes
+
+- Show separate origin response counts and troubleshooting steps on the dashboard. Open filtered analytics for a status without losing the project or date range.
+
+  Share one delivery count lookup across homepage visits and omit the count if the lookup takes longer than 250 ms.
+
+- Audit mobile and desktop together or import a matching pair of local Lighthouse reports. Retry a failed device independently and download a ranked checklist without sharing image paths or file names.
+
+### Patch Changes
+
+- Updated dependencies
+  - @keenpix/docs@0.6.0
+  - @keenpix/core@0.6.0
+  - @keenpix/transform@0.0.5
+  - @keenpix/cache@0.0.5
+
 ## 0.5.0
 
 ### Minor Changes

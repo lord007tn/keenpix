@@ -1,6 +1,6 @@
 ---
 title: Image audit CLI
-description: Check rendered HTML for responsive image, priority, and prewarm mistakes locally or in CI.
+description: Check rendered HTML and compare Lighthouse image waste and lab LCP locally or in CI.
 icon: ScanSearch
 ---
 
@@ -10,8 +10,10 @@ not fetch the page, its images, or your project settings.
 
 ## Requirements
 
-Run the tool from a Keenpix repository checkout. You need Node.js 22.18 or later and the
-repository dependencies (`pnpm install`). The tool is not published as an npm package.
+Run the tool from a Keenpix repository checkout with Node.js 22.18 or later.
+Install dependencies with `pnpm install` for HTML audits. To [compare saved
+Lighthouse reports](#compare-saved-lighthouse-reports), only Node.js is needed.
+The tool is not published as an npm package.
 
 ## 1. Save the rendered HTML
 
@@ -131,7 +133,7 @@ Use the same final URL, device, Lighthouse version and throttling method.
 Run mobile and desktop comparisons separately.
 
 ```bash
-pnpm images:audit --lighthouse-before before.json --lighthouse-after after.json \
+node tooling/image-audit/cli.mjs --lighthouse-before before.json --lighthouse-after after.json \
   --max-wasted-bytes-increase 20000 --max-lcp-increase-ms 250
 ```
 

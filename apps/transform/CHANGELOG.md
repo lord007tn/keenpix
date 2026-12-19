@@ -1,5 +1,13 @@
 # @keenpix/transform-app
 
+## 0.6.0
+
+### Patch Changes
+
+- Let waiting image requests start during small cache writes while keeping eight concurrent renders and bounding extra output buffers to 4 MiB. Busy image responses explicitly disable caching.
+  - @keenpix/transform@0.0.5
+  - @keenpix/cache@0.0.5
+
 ## 0.5.0
 
 ### Patch Changes

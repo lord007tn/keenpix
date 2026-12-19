@@ -1,6 +1,6 @@
 {
   "name": "@keenpix/solid",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Responsive Keenpix image props for SolidJS.",
   "keywords": [
     "keenpix",

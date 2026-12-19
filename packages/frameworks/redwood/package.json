@@ -1,6 +1,6 @@
 {
   "name": "@keenpix/redwood",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Keenpix image primitives for RedwoodSDK and RedwoodJS.",
   "homepage": "https://keenpix.com",
   "repository": {
