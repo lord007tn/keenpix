@@ -89,8 +89,7 @@ export interface StatusPoint {
   success: number
 }
 
-// A most-requested path carrying both dimensions so the Top images card can
-// rank by request count or by delivered bytes without a refetch.
+// A source host and path, aggregated across variants in the selected window.
 export interface TopImageRow {
   bytes: number
   label: string

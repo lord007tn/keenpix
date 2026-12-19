@@ -232,8 +232,9 @@ export async function groupRollupsByFormat(
   }))
 }
 
-export async function groupRollupsByPath(
+export async function listTopImages(
   opts: WindowOpts,
+  metric: 'requests' | 'bytes',
 ): Promise<TopImageRow[]> {
   const { sql, params } = buildWhere(opts)
   const rows = await selectRows<{
@@ -241,12 +242,12 @@ export async function groupRollupsByPath(
     requests: number
     bytes: number
   }>(
-    `SELECT path AS label, count() AS requests, sum(bytes_out) AS bytes
+    `SELECT concat(source_host, path) AS label, count() AS requests, sum(bytes_out) AS bytes
      FROM request_events
      WHERE ${sql}
-     GROUP BY path
-     ORDER BY requests DESC, label ASC
-     LIMIT 20`,
+     GROUP BY source_host, path
+     ORDER BY ${metric === 'bytes' ? 'bytes' : 'requests'} DESC, source_host ASC, path ASC
+     LIMIT 8`,
     params,
   )
   return rows.map((r) => ({

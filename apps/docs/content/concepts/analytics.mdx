@@ -24,7 +24,7 @@ figures line up with the edge data described below.
 - **Format distribution** — how much traffic each output format receives.
 - **Response latency** — a p50/p75/p90/p95/p99 breakdown and a histogram.
 - **Latency over time** — p50/p95/p99 per time bucket, so you can spot slow windows.
-- **Top images** — the heaviest paths, rankable by request count or delivered bytes.
+- **Top images** — switch between the eight most requested images and the eight that delivered the most bytes. Each ranking covers the whole filtered window and groups variants by source hostname and path. Two sites with the same path appear separately.
 - **Traffic by country** — requests grouped by requester country (from the edge `CF-IPCountry`
   header).
 - **Requests by status** — 2xx / 3xx / 4xx / 5xx over time, so 304s read as cache, not errors.

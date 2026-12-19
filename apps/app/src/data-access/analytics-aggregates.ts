@@ -228,19 +228,25 @@ export async function groupRollupsByFormat(
   }))
 }
 
-// The DB ranks + caps the top images; ties broken by path for determinism.
-export async function groupRollupsByPath(
+export async function listTopImages(
   opts: WindowOpts,
+  metric: 'requests' | 'bytes',
 ): Promise<TopImageRow[]> {
   const rows = await prisma.analyticsRollupHourly.groupBy({
-    by: ['path'],
+    by: ['sourceHost', 'path'],
     where: whereFor(opts),
     _sum: { requests: true, bytesOut: true },
-    orderBy: [{ _sum: { requests: 'desc' } }, { path: 'asc' }],
-    take: 20,
+    orderBy: [
+      {
+        _sum: metric === 'bytes' ? { bytesOut: 'desc' } : { requests: 'desc' },
+      },
+      { sourceHost: 'asc' },
+      { path: 'asc' },
+    ],
+    take: 8,
   })
   return rows.map((r) => ({
-    label: r.path,
+    label: r.sourceHost + r.path,
     requests: r._sum.requests ?? 0,
     bytes: Number(r._sum.bytesOut ?? 0n),
   }))
