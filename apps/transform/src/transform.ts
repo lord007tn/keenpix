@@ -36,6 +36,10 @@ const logger = createLogger()
 const measurement = createImageMeasurementBuffer(logger)
 const analytics = createRequestEventBuffer({ logger })
 const MAX_ACTIVE_TRANSFORMS = 8
+const MAX_WAITING_TRANSFORMS = 32
+const MAX_WAIT_MS = 2500
+const waiting = new Set<() => void>()
+let active = 0
 const inflight = new Map<string, Promise<{ bytesIn: number; out: Buffer }>>()
 const LEADING_SLASHES_RE = /^\/+/
 
@@ -133,28 +137,60 @@ async function renderTransform(input: {
   }
 }
 
-function createTransform(
+async function runTransform(
   input: Parameters<typeof renderTransform>[0] & { cacheKey: string },
 ) {
-  const work = renderTransform(input).then(async (result) => {
+  if (active < MAX_ACTIVE_TRANSFORMS) {
+    active++
+  } else {
+    // Only hold the request options while waiting. Download and decode after
+    // a running transform passes its slot directly to the oldest waiter.
+    await new Promise<void>((resolve, reject) => {
+      const start = () => {
+        clearTimeout(timer)
+        waiting.delete(start)
+        resolve()
+      }
+      const timer = setTimeout(() => {
+        waiting.delete(start)
+        reject(
+          new TransformError('Image transform is busy. Retry shortly.', 503),
+        )
+      }, MAX_WAIT_MS)
+      waiting.add(start)
+    })
+  }
+  try {
+    const result = await renderTransform(input)
     await transformCache
       .write(input.cacheKey, input.format, result.out, result.bytesIn)
       .catch((error) => logger.warn({ error }, 'cache write failed'))
     return result
-  })
+  } finally {
+    const next = waiting.values().next().value
+    if (next) {
+      next()
+    } else {
+      active--
+    }
+  }
+}
+
+function createTransform(input: Parameters<typeof runTransform>[0]) {
+  const work = runTransform(input)
   inflight.set(input.cacheKey, work)
   work.finally(() => inflight.delete(input.cacheKey)).catch(() => undefined)
   return work
 }
 
 async function readOrCreateTransform(
-  input: Parameters<typeof createTransform>[0],
+  input: Parameters<typeof createTransform>[0] & { prewarm: boolean },
 ) {
   const cached = await transformCache.read(input.cacheKey, input.format)
   if (cached) {
     if (
       cached.stale &&
-      inflight.size < MAX_ACTIVE_TRANSFORMS &&
+      active < MAX_ACTIVE_TRANSFORMS &&
       !inflight.has(input.cacheKey)
     ) {
       createTransform(input).catch((error) =>
@@ -181,7 +217,10 @@ async function readOrCreateTransform(
       originalBytes: result.bytesIn,
     }
   }
-  if (inflight.size >= MAX_ACTIVE_TRANSFORMS) {
+  if (
+    active >= MAX_ACTIVE_TRANSFORMS &&
+    (input.prewarm || waiting.size >= MAX_WAITING_TRANSFORMS)
+  ) {
     throw new TransformError('Image transform is busy. Retry shortly.', 503)
   }
   const result = await createTransform(input)
@@ -270,6 +309,7 @@ export async function optimizeProjectImage(input: {
     }
     const result = await readOrCreateTransform({
       allowedOrigins: project.allowedOrigins,
+      prewarm: input.trusted === true,
       cacheKey: transformCache.buildKey({
         projectId: project.id,
         transformOptions,
