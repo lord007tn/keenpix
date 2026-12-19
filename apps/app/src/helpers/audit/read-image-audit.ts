@@ -1,12 +1,16 @@
 import { z } from 'zod'
 
-const ENCODED_QUERY = /%3f/i
+const ENCODED_QUERY = /%(?:25)*3f/i
 const bytes = z.number().nonnegative().max(Number.MAX_SAFE_INTEGER)
 const lighthouse = z.object({
   finalDisplayedUrl: z.string().optional(),
   finalUrl: z.string().optional(),
   requestedUrl: z.string().optional(),
-  configSettings: z.object({ formFactor: z.string().optional() }).optional(),
+  configSettings: z
+    .object({
+      formFactor: z.enum(['mobile', 'desktop']).optional().catch(undefined),
+    })
+    .optional(),
   runtimeError: z.unknown().optional(),
   audits: z.object({
     'image-delivery-insight': z.object({
@@ -78,11 +82,18 @@ export function readImageAudit(input: unknown) {
       }
     })
     .sort((a, b) => b.savings - a.savings)
+  // Compare the full final URL locally, but keep it out of UI and export data.
+  const url = new URL(page)
   return {
-    host: new URL(page).hostname,
-    device: configSettings?.formFactor,
-    lcp: audits['largest-contentful-paint']?.numericValue,
-    images,
-    savings: images.reduce((sum, item) => sum + item.savings, 0),
+    page: url.href,
+    audit: {
+      host: url.hostname,
+      device: configSettings?.formFactor,
+      lcp: audits['largest-contentful-paint']?.numericValue,
+      images,
+      savings: images.reduce((sum, item) => sum + item.savings, 0),
+    },
   }
 }
+
+export type ImageAuditResult = ReturnType<typeof readImageAudit>['audit']
