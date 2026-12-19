@@ -38,7 +38,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import {
   AnalyticsAreaChart,
   type AreaView,
@@ -55,6 +54,10 @@ import { ProjectBreakdown } from '@/features/analytics/project-breakdown'
 import { ResponseLatencyCard } from '@/features/analytics/response-latency-card'
 import { AnalyticsBodySkeleton } from '@/features/analytics/skeletons'
 import { SourceSplitCards } from '@/features/analytics/source-split-cards'
+import {
+  type TopImageMetric,
+  TopImagesCard,
+} from '@/features/analytics/top-images-card'
 import { useAnalyticsQuery } from '@/features/analytics/use-analytics-query'
 import { useEdgeStats } from '@/features/analytics/use-edge-stats'
 import { getBillingStateFn } from '@/functions/billing'
@@ -62,7 +65,7 @@ import { getAnalyticsCountryLabel } from '@/helpers/analytics/country-label'
 import { analyticsSeriesCsv } from '@/helpers/analytics/export-csv'
 import { limitHistorySearch } from '@/helpers/history/window'
 import { DEFAULT_HISTORY_DAYS, getPlan } from '@/lib/billing/plans'
-import { compactNumber, humanBytes } from '@/shared/format'
+import { compactNumber } from '@/shared/format'
 import { appPageHead } from '@/shared/seo'
 import {
   type HistoricalAnalyticsRange,
@@ -320,7 +323,7 @@ function AnalyticsPage() {
   } = useEdgeStats({ ...boundedWindow, project: search.project })
   const [view, setView] = useState<AreaView>('requests')
   const [lens, setLens] = useState<ChartLens>('funnel')
-  const [topMetric, setTopMetric] = useState<'requests' | 'bytes'>('requests')
+  const [topMetric, setTopMetric] = useState<TopImageMetric>('requests')
   const selectedRangeLabel =
     HISTORY_RANGES.find((item) => item.value === visibleRange)?.label ??
     visibleRange
@@ -328,20 +331,6 @@ function AnalyticsPage() {
     visibleRange === 'custom' && visibleFrom && visibleTo
       ? `${visibleFrom} to ${visibleTo}`
       : selectedRangeLabel.toLowerCase()
-  // Top images carry both dimensions; rank and format by the selected metric.
-  const topImages = useMemo(
-    () =>
-      [...(data?.topImages ?? [])]
-        .sort((a, b) =>
-          topMetric === 'bytes' ? b.bytes - a.bytes : b.requests - a.requests,
-        )
-        .slice(0, 8)
-        .map((r) => ({
-          label: r.label,
-          value: topMetric === 'bytes' ? r.bytes : r.requests,
-        })),
-    [data?.topImages, topMetric],
-  )
   const fields = useMemo(() => {
     const base = buildFields(
       data?.available ?? EMPTY_AVAILABLE,
@@ -724,43 +713,14 @@ function AnalyticsPage() {
         </Card>
 
         <div className="grid gap-4 lg:grid-cols-2">
-          <Card>
-            <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-              <div className="flex flex-col gap-1">
-                <CardTitle>Top images</CardTitle>
-                <CardDescription>
-                  {topMetric === 'bytes'
-                    ? 'By delivered bytes'
-                    : 'By request count'}{' '}
-                  · {windowDescription}
-                </CardDescription>
-              </div>
-              <ToggleGroup
-                onValueChange={(v: string[]) => {
-                  if (v[0] === 'requests' || v[0] === 'bytes') {
-                    setTopMetric(v[0])
-                  }
-                }}
-                size="sm"
-                value={[topMetric]}
-                variant="outline"
-              >
-                <ToggleGroupItem value="requests">Requests</ToggleGroupItem>
-                <ToggleGroupItem value="bytes">Bytes</ToggleGroupItem>
-              </ToggleGroup>
-            </CardHeader>
-            <CardContent>
-              <BarList
-                barColor="var(--chart-1)"
-                data={topImages}
-                valueFormat={(v) =>
-                  topMetric === 'bytes'
-                    ? humanBytes(v, 1)
-                    : `${compactNumber(v)} req`
-                }
-              />
-            </CardContent>
-          </Card>
+          <TopImagesCard
+            images={
+              topMetric === 'bytes' ? data.topImagesByBytes : data.topImages
+            }
+            onMetricChange={setTopMetric}
+            topMetric={topMetric}
+            windowDescription={windowDescription}
+          />
 
           <Card>
             <CardHeader>

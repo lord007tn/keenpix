@@ -12,18 +12,111 @@ vi.mock('@keenpix/database', () => ({
   prisma: { analyticsRollupHourly: { groupBy } },
 }))
 
-const { aggregateRollupSummary, groupRollupsByBucket } = await import(
-  './analytics-aggregates'
-)
-const { aggregateRollupSummary: clickhouseSummary } = await import(
-  './clickhouse-analytics'
-)
+const { aggregateRollupSummary, groupRollupsByBucket, listTopImages } =
+  await import('./analytics-aggregates')
+const {
+  aggregateRollupSummary: clickhouseSummary,
+  listTopImages: clickhouseImages,
+} = await import('./clickhouse-analytics')
 
 const window = {
   gte: new Date('2026-08-01T00:00:00.000Z'),
   lt: new Date('2026-08-02T00:00:00.000Z'),
   orgId: 'org_1',
 }
+
+describe('top images', () => {
+  const scope = {
+    ...window,
+    projectId: 'gallery',
+    filters: { format: ['webp'] },
+  }
+
+  it.each([
+    'requests',
+    'bytes',
+  ] as const)('ranks by %s before limiting Postgres groups', async (metric) => {
+    groupBy.mockResolvedValueOnce([
+      {
+        sourceHost: 'a.example',
+        path: '/logo.png',
+        _sum: { requests: 4, bytesOut: 9000n },
+      },
+      {
+        sourceHost: 'b.example',
+        path: '/logo.png',
+        _sum: { requests: 3, bytesOut: 1200n },
+      },
+      {
+        sourceHost: '',
+        path: 'a.example/logo.png',
+        _sum: { requests: 1, bytesOut: 500n },
+      },
+    ])
+    expect(await listTopImages(scope, metric)).toEqual([
+      { sourceHost: 'a.example', label: '/logo.png', requests: 4, bytes: 9000 },
+      { sourceHost: 'b.example', label: '/logo.png', requests: 3, bytes: 1200 },
+      { sourceHost: '', label: 'a.example/logo.png', requests: 1, bytes: 500 },
+    ])
+    expect(groupBy).toHaveBeenLastCalledWith({
+      by: ['sourceHost', 'path'],
+      where: {
+        orgId: 'org_1',
+        projectId: 'gallery',
+        format: { in: ['webp'] },
+        bucketStart: { gte: window.gte, lt: window.lt },
+      },
+      _sum: { requests: true, bytesOut: true },
+      orderBy: [
+        { _sum: { [metric === 'bytes' ? 'bytesOut' : 'requests']: 'desc' } },
+        { sourceHost: 'asc' },
+        { path: 'asc' },
+      ],
+      take: 8,
+    })
+  })
+
+  it.each([
+    'requests',
+    'bytes',
+  ] as const)('ranks by %s over the same ClickHouse window', async (metric) => {
+    queryRows.mockResolvedValueOnce([
+      {
+        sourceHost: 'a.example',
+        label: '/hero.png',
+        requests: '2',
+        bytes: '3000000',
+      },
+      {
+        sourceHost: '',
+        label: 'a.example/hero.png',
+        requests: '1',
+        bytes: '500',
+      },
+    ])
+    expect(await clickhouseImages(scope, metric)).toEqual([
+      {
+        sourceHost: 'a.example',
+        label: '/hero.png',
+        requests: 2,
+        bytes: 3_000_000,
+      },
+      { sourceHost: '', label: 'a.example/hero.png', requests: 1, bytes: 500 },
+    ])
+    const [sql, params] = queryRows.mock.calls.at(-1) ?? []
+    expect(sql).toContain('source_host AS sourceHost, path AS label')
+    expect(sql.replace(/\s+/g, ' ')).toContain(
+      `GROUP BY source_host, path ORDER BY ${metric} DESC, source_host ASC, path ASC LIMIT 8`,
+    )
+    expect(params).toMatchObject({
+      orgId: 'org_1',
+      projectId: 'gallery',
+      formats: ['webp'],
+      gte: '2026-08-01 00:00:00.000',
+      lt: '2026-08-02 00:00:00.000',
+    })
+  })
+})
 
 describe('analytics delivery stages', () => {
   beforeEach(() => {

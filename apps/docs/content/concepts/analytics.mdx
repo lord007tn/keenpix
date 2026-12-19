@@ -10,11 +10,15 @@ latency, bytes in/out) and increments an hourly Postgres rollup. Live Logs read 
 raw rows; dashboard analytics aggregate the rollups in Postgres, so even a 90-day
 range returns a handful of pre-summed rows and stays fast.
 
-The Overview and Analytics pages serve the last view instantly and revalidate in the
-background (stale-while-revalidate): changing the range or scope keeps the previous
-numbers on screen with a small _Refreshing…_ indicator while fresh data loads, and a
-skeleton shows only on the very first load. Both default to a 24h range, so origin
-figures line up with the edge data described below.
+Overview and Analytics keep the previous numbers visible with a _Refreshing…_
+indicator when you change the range within a project. Switching to an uncached
+project shows a loading state until its own numbers arrive.
+
+Both pages default to 24h. PostgreSQL analytics include hourly buckets whose
+start falls inside the selected range. At 12:30 UTC, the 24h view starts with
+yesterday's 13:00 bucket and includes today's hour so far. The first partial
+hour is omitted from the rankings and the other cards. ClickHouse filters
+individual requests by timestamp.
 
 ## What you get
 
@@ -24,7 +28,7 @@ figures line up with the edge data described below.
 - **Format distribution** — how much traffic each output format receives.
 - **Response latency** — a p50/p75/p90/p95/p99 breakdown and a histogram.
 - **Latency over time** — p50/p95/p99 per time bucket, so you can spot slow windows.
-- **Top images** — the heaviest paths, rankable by request count or delivered bytes.
+- **Top images** — switch between the eight most requested images and the eight that delivered the most bytes. Each ranking uses the same filters as the other cards and groups variants by source hostname and path. Identical paths on different hosts appear separately. Rows without a recorded hostname show **Unknown host**.
 - **Traffic by country** — requests grouped by requester country (from the edge `CF-IPCountry`
   header).
 - **Requests by status** — 2xx / 3xx / 4xx / 5xx over time, so 304s read as cache, not errors.
