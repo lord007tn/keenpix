@@ -57,6 +57,11 @@ callback alongside `onReport`. Each event includes one score and the images
 that moved. The browser can identify affected images without knowing what
 caused the movement.
 
+Set `includeLcpPhases: true` to break the final image LCP into document
+response time, delay before loading the image, resource load time and delay
+before paint. If the monitor cannot match one reliable timing record, it
+keeps the overall LCP and returns `phases: null`.
+
 Set `selector` to monitor fewer images, such as `img[data-keenpix-label]`. A
 `data-keenpix-label="product-hero"` attribute adds a name to the report. Do not put
 user data in labels.
