@@ -307,10 +307,11 @@ function AnalyticsPage() {
   const advancedAnalytics =
     !cloud || (getPlan(billing?.plan)?.advancedAnalytics ?? false)
   // A background refresh keeps cached results visible with an indicator.
-  const { data, isPending, isFetching, isError, refetch } = useAnalyticsQuery({
-    ...search,
-    ...boundedWindow,
-  })
+  const { available, data, isPending, isFetching, isError, refetch } =
+    useAnalyticsQuery({
+      ...search,
+      ...boundedWindow,
+    })
   const isRefreshing = isFetching && !isPending
   // Cloudflare edge stats load off the critical path; the edge cards/lenses
   // fill in afterward. Range-aware now that we persist edge history.
@@ -334,7 +335,7 @@ function AnalyticsPage() {
       : selectedRangeLabel.toLowerCase()
   const fields = useMemo(() => {
     const base = buildFields(
-      data?.available ?? EMPTY_AVAILABLE,
+      available ?? EMPTY_AVAILABLE,
       country ?? [],
       format ?? [],
       outcome ?? [],
@@ -346,7 +347,7 @@ function AnalyticsPage() {
     // The domain filter is per-project: options are the source hosts actually
     // measured (subdomains included) plus any already-selected value.
     const domains = [
-      ...new Set([...(data?.available?.domains ?? []), ...(domain ?? [])]),
+      ...new Set([...(available?.domains ?? []), ...(domain ?? [])]),
     ].sort()
     if (domains.length === 0) {
       return base
@@ -359,7 +360,7 @@ function AnalyticsPage() {
         options: domains.map((d) => ({ value: d, label: d })),
       },
     ]
-  }, [country, data?.available, domain, format, isAll, outcome, status])
+  }, [available, country, domain, format, isAll, outcome, status])
 
   const downloadAnalytics = () => {
     if (!data) {
@@ -381,38 +382,36 @@ function AnalyticsPage() {
     <PageHeader
       actions={
         <>
-          {data ? (
-            <DataFilters
-              fields={fields}
-              onChange={(key, next) =>
-                navigate({
-                  search: (p) => ({
-                    ...p,
-                    [key]: next.length > 0 ? next : undefined,
-                  }),
-                })
-              }
-              onClear={() =>
-                navigate({
-                  search: (p) => ({
-                    ...p,
-                    country: undefined,
-                    domain: undefined,
-                    format: undefined,
-                    outcome: undefined,
-                    status: undefined,
-                  }),
-                })
-              }
-              values={{
-                country: country ?? [],
-                domain: domain ?? [],
-                format: format ?? [],
-                outcome: outcome ?? [],
-                status: status ?? [],
-              }}
-            />
-          ) : null}
+          <DataFilters
+            fields={fields}
+            onChange={(key, next) =>
+              navigate({
+                search: (p) => ({
+                  ...p,
+                  [key]: next.length > 0 ? next : undefined,
+                }),
+              })
+            }
+            onClear={() =>
+              navigate({
+                search: (p) => ({
+                  ...p,
+                  country: undefined,
+                  domain: undefined,
+                  format: undefined,
+                  outcome: undefined,
+                  status: undefined,
+                }),
+              })
+            }
+            values={{
+              country: country ?? [],
+              domain: domain ?? [],
+              format: format ?? [],
+              outcome: outcome ?? [],
+              status: status ?? [],
+            }}
+          />
           <RefreshingIndicator
             active={isRefreshing}
             error={isError && Boolean(data)}
@@ -452,8 +451,7 @@ function AnalyticsPage() {
     />
   )
 
-  // First load (no cached data yet): keep the header interactive over a light
-  // loading state — no skeletons.
+  // Keep filters interactive even when a deep link fails on its first load.
   if (!data) {
     return (
       <div className="flex flex-col gap-6 p-6">

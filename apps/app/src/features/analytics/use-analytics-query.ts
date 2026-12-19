@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
 import { getAnalyticsFn } from '@/functions/analytics'
 import type { HistoricalAnalyticsRange } from '@/shared/types'
 
@@ -43,7 +44,20 @@ export function useAnalyticsQuery(params: {
     },
     staleTime: 30_000,
   })
+  // The server lists options independently of the active filters. Keep only
+  // that metadata through a pending or failed request within this project.
+  const [filters, setFilters] = useState({
+    project: params.project,
+    available: query.data?.available,
+  })
+  const available =
+    query.data?.available ??
+    (filters.project === params.project ? filters.available : undefined)
+  if (filters.project !== params.project || filters.available !== available) {
+    setFilters({ project: params.project, available })
+  }
   return {
+    available,
     data: query.data,
     isPending: query.isPending,
     isFetching: query.isFetching,
