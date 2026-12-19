@@ -1,0 +1,46 @@
+---
+title: Set up Next.js or Nuxt
+description: Preview the integration, switch one image and undo the change safely.
+icon: Terminal
+---
+
+Use this setup for unsigned managed delivery in Next.js 13+ or Nuxt 3+. For signed images, keep signing on the server. Never give this tool an API key or signing secret.
+
+## Preview the change
+
+From a [Keenpix checkout](https://github.com/lord007tn/keenpix), use Node.js 22.18 or later. The setup command needs no installed dependencies. Point `--cwd` at the application directory containing its package manifest.
+
+```bash
+node tooling/init/cli.mjs --cwd ../store
+```
+
+Review the framework, likely image uses, source hosts and possible conflicts. The tool scans source text locally without loading your configuration or sending network requests. Dynamically constructed URLs may be missing. Pick an origin you control and add it to **Settings → Security → Allowed hosts** in Keenpix.
+
+```bash
+node tooling/init/cli.mjs --cwd ../store --project-id YOUR_PROJECT_ID --allow-host images.example.com
+```
+
+Replace the example values with your public project ID and the exact source hostname. Repeat `--allow-host` for additional hosts. Review the proposed file before applying. Use `--format json` for automation.
+
+## Try one image
+
+```bash
+node tooling/init/cli.mjs apply --cwd ../store --project-id YOUR_PROJECT_ID --allow-host images.example.com
+```
+
+This creates one integration file and a record in `.keenpix/init.json`. Existing source files stay untouched. Follow the printed package installation and import instructions.
+
+- **Next.js** — use the generated `KeenpixImage` for one remote image. Local sources keep the default Next.js loader.
+- **Nuxt** — register the generated provider in your Nuxt Image configuration. Add `provider="keenpix"` to one `NuxtImg`. Leave the global provider unchanged.
+
+Build your site. In the browser, check that the selected image loads from your project and that local images still load. [Audit the rendered HTML](/docs/frameworks/image-audit) to check responsive widths, priority and prewarm settings.
+
+## Undo
+
+Remove the component imports or provider registration you added, then run the following command.
+
+```bash
+node tooling/init/cli.mjs undo --cwd ../store
+```
+
+Undo stops on edits to the generated file, detected references or an incomplete source scan. It skips build output, hidden directories, public files and dependencies. Check dynamic references yourself. Packages you installed remain installed. Rebuild after undo.

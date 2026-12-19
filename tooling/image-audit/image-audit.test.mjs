@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -11,10 +11,20 @@ import {
   createManagedKeenpixConfig,
 } from '../../packages/frameworks/core/src/index.ts'
 import { auditHtml } from './audit.mjs'
+import {
+  compareBaseline,
+  emptyBaseline,
+  readBaseline,
+  updateBaseline,
+} from './baseline.mjs'
 import { parseSrcset } from './parse-srcset.mjs'
 
 const cappedWidthPattern = /1280w requests 800px/
 const humanFindingPattern = /WARNING missing-transform-size \(image 1, line 1\)/
+const fingerprintPattern = /^[0-9a-f]{16}$/
+const newFindingPattern = /missing-sizes \(image 2, line 1\) \[new\]/
+const newSummaryPattern = /1 new \(1 warnings\), 1 recurring, 0 fixed/
+const fixedPattern = /FIXED WARNING missing-sizes/
 const selectorErrorPattern = /--lcp is not a valid CSS selector/
 const cliPath = fileURLToPath(new URL('./cli.mjs', import.meta.url))
 const config = createManagedKeenpixConfig('project_1')
@@ -271,6 +281,172 @@ test('CLI reports exit codes without exposing input values', () => {
     ]) {
       assert.ok(!`${result.stdout}${result.stderr}`.includes(secret))
       assert.ok(!`${result.stdout}${result.stderr}`.includes('example.com'))
+    }
+  } finally {
+    rmSync(directory, { force: true, recursive: true })
+  }
+})
+
+const signedSource = (path, token) =>
+  `https://cdn.example.com/private/${path}.jpg?token=${token}`
+// Missing sizes is a warning tied to the image, not to its position.
+const unsized = (path, token = 'one') =>
+  `<img width="1280" height="720" srcset="${srcset({}, signedSource(path, token))}">`
+
+test('fingerprints follow the image, not its line, position, or query', () => {
+  const [first] = auditHtml(unsized('hero')).findings
+  const [moved] = auditHtml(
+    `\n\n<p>Intro</p>${image()}\n${unsized('hero', 'rotated')}`,
+  ).findings
+  const [other] = auditHtml(unsized('team')).findings
+  assert.equal(first.code, 'missing-sizes')
+  assert.match(first.fingerprint, fingerprintPattern)
+  assert.equal(moved.fingerprint, first.fingerprint)
+  assert.notEqual(moved.line, first.line)
+  assert.notEqual(other.fingerprint, first.fingerprint)
+})
+
+test('an accepted info finding cannot silence a warning', () => {
+  const findings = auditHtml(unsized('hero')).findings
+  const accepted = findings.map((finding) => ({ ...finding, severity: 'info' }))
+  const baseline = updateBaseline(emptyBaseline(), 'home', accepted)
+  assert.equal(
+    compareBaseline(baseline, 'home', findings).comparison.newWarnings,
+    1,
+  )
+})
+
+test('baseline page names work even when they match object properties', () => {
+  const findings = auditHtml(unsized('hero')).findings
+  const baseline = updateBaseline(emptyBaseline(), '__proto__', findings)
+  const page = readBaseline(JSON.parse(JSON.stringify(baseline)))
+  assert.deepEqual(page, baseline)
+  assert.equal(
+    compareBaseline(page, 'index', findings).comparison.newWarnings,
+    1,
+  )
+})
+
+test('baseline comparison counts duplicates and fixed issues', () => {
+  const accepted = auditHtml(unsized('hero') + unsized('team')).findings
+  const baseline = updateBaseline(emptyBaseline(), 'home', accepted)
+  assert.deepEqual(readBaseline(JSON.parse(JSON.stringify(baseline))), baseline)
+  assert.equal(readBaseline({ ...baseline, version: 2 }), undefined)
+
+  const current = auditHtml(unsized('hero').repeat(2)).findings
+  const { comparison, statuses } = compareBaseline(baseline, 'home', current)
+  assert.deepEqual(statuses, ['recurring', 'new'])
+  assert.equal(comparison.newWarnings, 1)
+  assert.equal(comparison.fixed, 1)
+  assert.equal(comparison.fixedIssues[0].code, 'missing-sizes')
+
+  const elsewhere = compareBaseline(baseline, 'about', current)
+  assert.equal(elsewhere.comparison.pageInBaseline, false)
+  assert.equal(elsewhere.comparison.new, 2)
+})
+
+test('CLI accepts a baseline and blocks a new problem in CI', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'keenpix-image-audit-'))
+  const secret = 'do-not-store'
+  const run = (...args) =>
+    spawnSync(process.execPath, [cliPath, ...args], {
+      cwd: directory,
+      encoding: 'utf8',
+    })
+  const page = (html) => writeFileSync(join(directory, 'home.html'), html)
+  const check = (...args) =>
+    run('home.html', '--baseline', 'baseline.json', '--fail-on-new', ...args)
+  try {
+    writeFileSync(
+      join(directory, 'baseline.json'),
+      JSON.stringify({
+        pages: {
+          'other.html': {
+            issues: [
+              {
+                code: 'missing-sizes',
+                count: 1,
+                fingerprint: '0123456789abcdef',
+                severity: 'warning',
+              },
+            ],
+          },
+        },
+        version: 1,
+      }),
+    )
+    page(unsized('hero', secret))
+    const accept = run('home.html', '--write-baseline', 'baseline.json')
+    assert.equal(accept.status, 0)
+    const stored = readFileSync(join(directory, 'baseline.json'), 'utf8')
+    const baseline = JSON.parse(stored)
+    assert.deepEqual(Object.keys(baseline.pages), ['home.html', 'other.html'])
+    assert.equal(baseline.pages['home.html'].issues[0].code, 'missing-sizes')
+
+    // Moving markup and rotating a signed URL keeps the build green.
+    page(`<main>\n\n${image()}${unsized('hero', `${secret}-2`)}</main>`)
+    const accepted = check('--format', 'json')
+    assert.equal(accepted.status, 0)
+    const acceptedReport = JSON.parse(accepted.stdout)
+    assert.equal(acceptedReport.baseline.recurring, 1)
+    assert.equal(acceptedReport.findings[0].status, 'recurring')
+
+    // A new problem fails, even while the accepted one remains.
+    page(unsized('hero', secret) + unsized('team', secret))
+    const blocked = check('--format', 'json')
+    const human = check()
+    assert.equal(blocked.status, 1)
+    assert.equal(human.status, 1)
+    const report = JSON.parse(blocked.stdout)
+    assert.equal(report.baseline.newWarnings, 1)
+    assert.deepEqual(
+      report.findings.map(({ status }) => status),
+      ['recurring', 'new'],
+    )
+    assert.match(human.stdout, newFindingPattern)
+    assert.match(human.stdout, newSummaryPattern)
+
+    // Fixing the accepted problem passes and reports it as fixed.
+    page(image())
+    const fixed = check()
+    assert.equal(fixed.status, 0)
+    assert.match(fixed.stdout, fixedPattern)
+
+    // Without --fail-on-new, a baseline only reports.
+    page(unsized('team', secret))
+    assert.equal(run('home.html', '--baseline', 'baseline.json').status, 0)
+
+    // An unknown page has no accepted findings.
+    assert.equal(check('--page', 'new-page').status, 1)
+
+    writeFileSync(join(directory, 'broken.json'), `{"pages": "${secret}"}`)
+    const invalid = [
+      run('home.html', '--fail-on-new'),
+      run('home.html', '--baseline', 'missing.json'),
+      run('home.html', '--baseline', 'broken.json'),
+      run('home.html', '--baseline', 'baseline.json', '--page', '?token=1'),
+      run('home.html', '--write-baseline', 'broken.json'),
+    ]
+    for (const result of invalid) {
+      assert.equal(result.status, 2)
+      assert.equal(result.stdout, '')
+    }
+    assert.equal(
+      readFileSync(join(directory, 'broken.json'), 'utf8'),
+      `{"pages": "${secret}"}`,
+    )
+
+    for (const output of [
+      stored,
+      accepted.stdout,
+      blocked.stdout,
+      human.stdout,
+      fixed.stdout,
+      ...invalid.map(({ stderr }) => stderr),
+    ]) {
+      assert.ok(!output.includes(secret))
+      assert.ok(!output.includes('example.com'))
+      assert.ok(!output.includes('<img'))
     }
   } finally {
     rmSync(directory, { force: true, recursive: true })
