@@ -79,7 +79,8 @@ function on each render restarts the monitor and reports loaded images again.
 
 | Option | Default | Use |
 | --- | --- | --- |
-| `onReport` | Required | Receives each report. |
+| `onReport` | Required | Receives load, error and LCP reports. |
+| `onLayoutShift` | Off | Receive unexpected shifts that moved a monitored image. |
 | `selector` | `img` | Choose which images to monitor, for example `img[data-keenpix-label]`. |
 | `root` | `document` | Monitor one element or an open shadow root. |
 | `oversizedRatio` | `2` | Set how many times wider than needed an image must be to count as oversized. |
@@ -89,7 +90,7 @@ only Keenpix images.
 
 ## Reports
 
-Every report has these fields:
+Each report passed to `onReport` has the following fields.
 
 | Field | Meaning |
 | --- | --- |
@@ -143,6 +144,38 @@ Largest Contentful Paint element is a monitored image. If `lazy` is `true`, remo
 To send this report to your own server, use `navigator.sendBeacon` inside `onReport`. A
 normal request can be canceled while the page closes.
 
+### Unexpected layout shifts
+
+Pass `onLayoutShift` when starting the monitor after consent. It has a
+separate callback so existing load, error and LCP handlers keep working.
+
+```ts
+import { startImageMonitor } from '@keenpix/core/monitor'
+
+const stop = startImageMonitor({
+  onReport(report) {
+    console.log(report.imageId, report.type)
+  },
+  onLayoutShift({ images, startTime, score }) {
+    console.log('Images moved', startTime, score, images)
+  },
+})
+```
+
+The browser reports a single score for the whole shift. Look up each
+`imageId` in your load reports to find which images moved together. Each
+entry also includes the optional label and lazy-loading flag. `startTime`
+is in milliseconds on the browser performance timeline.
+
+If a product card moves, check whether the page reserved space for the
+image and for content above it, such as a banner. A moving image can be
+the result of another element changing size. This callback cannot identify
+the cause or calculate the page's Cumulative Layout Shift.
+
+Only shifts observed after startup count. The monitor skips shifts flagged
+as recent user input. Browser support and the list of affected elements
+vary, so a missing event does not guarantee a stable layout.
+
 ## Privacy
 
 Reports never contain image URLs, page URLs, query values, project IDs, `alt` text, or file
@@ -162,8 +195,8 @@ as you treat other performance data, and send only the fields you need.
 - **Oversized checks:** a `w` descriptor is the width you asked for. If the source is
   smaller, the real file has fewer pixels, so `oversized` can be a false alarm. The check is
   skipped for hidden images, `object-fit: none`, and recognized SVG files.
-- **One measurement:** sizes are read when the image loads. Later layout changes and window
-  resizing are not reported.
+- **One size measurement:** sizes are read when the image loads. Shift events
+  do not remeasure images or report window resizing.
 - **Largest Contentful Paint:** some browsers do not support it. It covers full page loads,
   not client-side route changes. It is skipped if the page is hidden when the monitor
   starts. If the page was hidden earlier, the time can be too long.

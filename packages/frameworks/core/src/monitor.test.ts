@@ -48,11 +48,14 @@ class FakeTarget extends EventTarget {
 
 class FakeObserver {
   static instances: FakeObserver[] = []
-  static supportedEntryTypes = ['largest-contentful-paint']
+  static supportedEntryTypes = ['largest-contentful-paint', 'layout-shift']
   connected = true
   records: unknown[] = []
 
-  constructor() {
+  readonly callback
+
+  constructor(callback: (list: { getEntries: () => unknown[] }) => void) {
+    this.callback = callback
     FakeObserver.instances.push(this)
   }
 
@@ -60,7 +63,7 @@ class FakeObserver {
     this.connected = false
   }
 
-  observe = () => undefined
+  observe = vi.fn()
   takeRecords = () => this.records
 }
 
@@ -393,10 +396,106 @@ describe('startImageMonitor', () => {
     expect(reports).toEqual([])
   })
 
+  it('emits one anonymous shift for the affected images and keeps their load IDs', async () => {
+    const onLayoutShift = vi.fn()
+    const image = new FakeImage()
+    image.attributes['data-keenpix-label'] = 'cover'
+    const other = new FakeImage()
+    other.attributes['data-keenpix-label'] = PRIVATE_URL
+    const stop = start({ onLayoutShift })
+    dispatchImage(image, 'load')
+    const observer = FakeObserver.instances.find(
+      (item) => item.observe.mock.calls[0][0].type === 'layout-shift',
+    )
+    expect(observer?.observe).toHaveBeenCalledWith({
+      type: 'layout-shift',
+      buffered: false,
+    })
+    observer?.callback({
+      getEntries: () => [
+        {
+          value: 0.07,
+          startTime: 400,
+          hadRecentInput: false,
+          sources: [
+            { node: image },
+            { node: image },
+            { node: other },
+            { node: null },
+          ],
+        },
+      ],
+    })
+    await settle()
+    expect(reports).toMatchObject([{ type: 'load', imageId: 1 }])
+    expect(onLayoutShift).toHaveBeenCalledExactlyOnceWith({
+      score: 0.07,
+      startTime: 400,
+      images: [
+        { imageId: 1, label: 'cover', lazy: false },
+        { imageId: 2, label: null, lazy: false },
+      ],
+    })
+    expect(JSON.stringify(onLayoutShift.mock.calls)).not.toMatch(PRIVATE_TEXT)
+    stop()
+    expect(observer?.connected).toBe(false)
+  })
+
+  it('skips input, unknown sources and excluded images, and drops pending shifts on stop', async () => {
+    const onLayoutShift = vi.fn()
+    const image = new FakeImage()
+    const outside = new FakeImage()
+    Object.assign(page, { contains: (node: unknown) => node !== outside })
+    const stop = start({ onLayoutShift })
+    const observer = FakeObserver.instances.find(
+      (item) => item.observe.mock.calls[0][0].type === 'layout-shift',
+    )
+    const entry = {
+      value: 0.1,
+      startTime: 520,
+      hadRecentInput: false,
+      sources: [{ node: image }],
+    }
+    observer?.callback({
+      getEntries: () => [
+        { ...entry, hadRecentInput: true },
+        { ...entry, sources: undefined },
+        {
+          ...entry,
+          sources: [
+            { node: outside },
+            { node: {} },
+            { node: Object.assign(new FakeImage(), { matching: false }) },
+            {
+              node: Object.assign(new FakeImage(), {
+                currentSrc: 'data:image/png;base64,AAAA',
+              }),
+            },
+          ],
+        },
+      ],
+    })
+    await settle()
+    expect(onLayoutShift).not.toHaveBeenCalled()
+    observer?.callback({ getEntries: () => [entry] })
+    stop()
+    await settle()
+    expect(onLayoutShift).not.toHaveBeenCalled()
+  })
+
+  it('does not observe layout shifts by default', () => {
+    const stop = start()
+    expect(FakeObserver.instances).toHaveLength(1)
+    expect(FakeObserver.instances[0].observe.mock.calls[0][0].type).toBe(
+      'largest-contentful-paint',
+    )
+    stop()
+  })
+
   it('works without optional browser APIs', async () => {
     vi.stubGlobal('PerformanceObserver', undefined)
     vi.stubGlobal('performance', undefined)
-    const stop = start()
+    const stop = start({ onLayoutShift: vi.fn() })
     dispatchImage(new FakeImage(), 'load')
     await settle()
     expect(reports).toMatchObject([{ durationMs: null, type: 'load' }])

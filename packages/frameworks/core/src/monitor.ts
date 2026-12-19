@@ -1,5 +1,7 @@
 export interface ImageMonitorOptions {
-  /** Receives every report. The monitor never stores or sends reports. */
+  /** Opt in to unexpected shifts that moved one or more monitored images. */
+  onLayoutShift?: (report: ImageLayoutShiftReport) => void
+  /** Receives load, error and LCP reports. The monitor never stores or sends them. */
   onReport: (report: ImageMonitorReport) => void
   /**
    * Requested pixels per axis, divided by the pixels needed, at which an image
@@ -65,6 +67,21 @@ export interface ImageMonitorLcpReport extends ImageMonitorReportBase {
   /** Largest Contentful Paint time since navigation or activation. */
   timeMs: number
   type: 'lcp'
+}
+
+export interface ImageLayoutShiftReport {
+  /** Affected images identified by the browser, not necessarily the cause. */
+  images: ImageMonitorReportBase[]
+  /** The whole shift's score. Count it once even when several images moved. */
+  score: number
+  /** Performance timeline timestamp in milliseconds. */
+  startTime: number
+}
+
+interface LayoutShiftEntry extends PerformanceEntry {
+  hadRecentInput: boolean
+  sources?: { node: Node | null }[]
+  value: number
 }
 
 export type ImageMonitorReport =
@@ -258,6 +275,7 @@ export function startImageMonitor(options: ImageMonitorOptions) {
   }
 
   const {
+    onLayoutShift,
     onReport,
     oversizedRatio = 2,
     root = document,
@@ -376,6 +394,50 @@ export function startImageMonitor(options: ImageMonitorOptions) {
   root.addEventListener('load', handleImageEvent, true)
   root.addEventListener('error', handleImageEvent, true)
 
+  let shiftObserver: PerformanceObserver | undefined
+  if (
+    onLayoutShift &&
+    typeof PerformanceObserver !== 'undefined' &&
+    PerformanceObserver.supportedEntryTypes?.includes('layout-shift')
+  ) {
+    try {
+      shiftObserver = new PerformanceObserver((list) => {
+        for (const entry of list.getEntries() as LayoutShiftEntry[]) {
+          if (entry.hadRecentInput !== false || !entry.sources?.length) {
+            continue
+          }
+          const moved = new Set<HTMLImageElement>()
+          for (const { node } of entry.sources) {
+            if (
+              node instanceof HTMLImageElement &&
+              root.contains(node) &&
+              node.matches(selector) &&
+              HTTP_URL.test(node.currentSrc)
+            ) {
+              moved.add(node)
+            }
+          }
+          if (moved.size) {
+            const report = {
+              images: Array.from(moved, identify),
+              score: entry.value,
+              startTime: entry.startTime,
+            }
+            queueMicrotask(() => {
+              if (!stopped) {
+                onLayoutShift(report)
+              }
+            })
+          }
+        }
+      })
+      // Never replay layout shifts that happened before consent.
+      shiftObserver.observe({ type: 'layout-shift', buffered: false })
+    } catch {
+      shiftObserver?.disconnect()
+    }
+  }
+
   let lcpObserver: PerformanceObserver | undefined
   let lcpEntry: LargestContentfulPaintEntry | undefined
 
@@ -444,6 +506,7 @@ export function startImageMonitor(options: ImageMonitorOptions) {
     stopped = true
     root.removeEventListener('load', handleImageEvent, true)
     root.removeEventListener('error', handleImageEvent, true)
+    shiftObserver?.disconnect()
     stopLcp()
   }
 }
