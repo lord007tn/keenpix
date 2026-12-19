@@ -73,6 +73,8 @@ import {
 } from '@/shared/types'
 import { useProject } from '@/stores/project-context'
 
+const FAILURE_STATUS = /^[45]\d{2}$/
+
 const EMPTY_AVAILABLE = {
   countries: [],
   domains: [],
@@ -304,12 +306,12 @@ function AnalyticsPage() {
   const visibleTo = boundedWindow.range === 'custom' ? boundedWindow.to : to
   const advancedAnalytics =
     !cloud || (getPlan(billing?.plan)?.advancedAnalytics ?? false)
-  // Stale-while-revalidate: the previous window stays on screen while a new
-  // range/filter loads; `isRefreshing` drives the inline indicator.
-  const { data, isPending, isFetching, isError, refetch } = useAnalyticsQuery({
-    ...search,
-    ...boundedWindow,
-  })
+  // A background refresh keeps cached results visible with an indicator.
+  const { available, data, isPending, isFetching, isError, refetch } =
+    useAnalyticsQuery({
+      ...search,
+      ...boundedWindow,
+    })
   const isRefreshing = isFetching && !isPending
   // Cloudflare edge stats load off the critical path; the edge cards/lenses
   // fill in afterward. Range-aware now that we persist edge history.
@@ -333,7 +335,7 @@ function AnalyticsPage() {
       : selectedRangeLabel.toLowerCase()
   const fields = useMemo(() => {
     const base = buildFields(
-      data?.available ?? EMPTY_AVAILABLE,
+      available ?? EMPTY_AVAILABLE,
       country ?? [],
       format ?? [],
       outcome ?? [],
@@ -345,7 +347,7 @@ function AnalyticsPage() {
     // The domain filter is per-project: options are the source hosts actually
     // measured (subdomains included) plus any already-selected value.
     const domains = [
-      ...new Set([...(data?.available?.domains ?? []), ...(domain ?? [])]),
+      ...new Set([...(available?.domains ?? []), ...(domain ?? [])]),
     ].sort()
     if (domains.length === 0) {
       return base
@@ -358,7 +360,7 @@ function AnalyticsPage() {
         options: domains.map((d) => ({ value: d, label: d })),
       },
     ]
-  }, [country, data?.available, domain, format, isAll, outcome, status])
+  }, [available, country, domain, format, isAll, outcome, status])
 
   const downloadAnalytics = () => {
     if (!data) {
@@ -380,38 +382,36 @@ function AnalyticsPage() {
     <PageHeader
       actions={
         <>
-          {data ? (
-            <DataFilters
-              fields={fields}
-              onChange={(key, next) =>
-                navigate({
-                  search: (p) => ({
-                    ...p,
-                    [key]: next.length > 0 ? next : undefined,
-                  }),
-                })
-              }
-              onClear={() =>
-                navigate({
-                  search: (p) => ({
-                    ...p,
-                    country: undefined,
-                    domain: undefined,
-                    format: undefined,
-                    outcome: undefined,
-                    status: undefined,
-                  }),
-                })
-              }
-              values={{
-                country: country ?? [],
-                domain: domain ?? [],
-                format: format ?? [],
-                outcome: outcome ?? [],
-                status: status ?? [],
-              }}
-            />
-          ) : null}
+          <DataFilters
+            fields={fields}
+            onChange={(key, next) =>
+              navigate({
+                search: (p) => ({
+                  ...p,
+                  [key]: next.length > 0 ? next : undefined,
+                }),
+              })
+            }
+            onClear={() =>
+              navigate({
+                search: (p) => ({
+                  ...p,
+                  country: undefined,
+                  domain: undefined,
+                  format: undefined,
+                  outcome: undefined,
+                  status: undefined,
+                }),
+              })
+            }
+            values={{
+              country: country ?? [],
+              domain: domain ?? [],
+              format: format ?? [],
+              outcome: outcome ?? [],
+              status: status ?? [],
+            }}
+          />
           <RefreshingIndicator
             active={isRefreshing}
             error={isError && Boolean(data)}
@@ -451,8 +451,7 @@ function AnalyticsPage() {
     />
   )
 
-  // First load (no cached data yet): keep the header interactive over a light
-  // loading state — no skeletons.
+  // Keep filters interactive even when a deep link fails on its first load.
   if (!data) {
     return (
       <div className="flex flex-col gap-6 p-6">
@@ -554,9 +553,54 @@ function AnalyticsPage() {
     )
   }
 
+  const failureStatus =
+    status?.length === 1 && FAILURE_STATUS.test(status[0])
+      ? status[0]
+      : undefined
+  const imageBreakdown = (
+    <div className="grid gap-4 lg:grid-cols-2">
+      <TopImagesCard
+        failureStatus={failureStatus}
+        images={data.topImages}
+        imagesByBytes={data.topImagesByBytes}
+        key={failureStatus}
+        onMetricChange={setTopMetric}
+        topMetric={topMetric}
+        totalRequests={data.summary.totalRequests}
+        windowDescription={windowDescription}
+      />
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Traffic by country</CardTitle>
+          <CardDescription>
+            Requests by requester country · {windowDescription}
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {data.geo.length > 0 ? (
+            <BarList
+              barColor="var(--chart-3)"
+              data={data.geo.map((g) => ({
+                label: g.country,
+                value: g.requests,
+              }))}
+              valueFormat={(v) => `${compactNumber(v)} req`}
+            />
+          ) : (
+            <p className="py-6 text-center text-muted-foreground text-sm">
+              No requests in this window yet.
+            </p>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  )
+
   return (
     <div className="flex flex-col gap-6 p-6">
       {header}
+      {failureStatus ? imageBreakdown : null}
 
       {advancedAnalytics ? null : (
         <p className="text-muted-foreground text-sm">
@@ -712,41 +756,7 @@ function AnalyticsPage() {
           </CardContent>
         </Card>
 
-        <div className="grid gap-4 lg:grid-cols-2">
-          <TopImagesCard
-            images={
-              topMetric === 'bytes' ? data.topImagesByBytes : data.topImages
-            }
-            onMetricChange={setTopMetric}
-            topMetric={topMetric}
-            windowDescription={windowDescription}
-          />
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Traffic by country</CardTitle>
-              <CardDescription>
-                Requests by requester country · {windowDescription}
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              {data.geo.length > 0 ? (
-                <BarList
-                  barColor="var(--chart-3)"
-                  data={data.geo.map((g) => ({
-                    label: g.country,
-                    value: g.requests,
-                  }))}
-                  valueFormat={(v) => `${compactNumber(v)} req`}
-                />
-              ) : (
-                <p className="py-6 text-center text-muted-foreground text-sm">
-                  No requests in this window yet.
-                </p>
-              )}
-            </CardContent>
-          </Card>
-        </div>
+        {failureStatus ? null : imageBreakdown}
       </section>
 
       <section className="flex flex-col gap-3">
