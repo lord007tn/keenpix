@@ -18,7 +18,7 @@ export function BarList({
       {data.map((d) => (
         <div
           className="relative flex min-w-0 items-center justify-between gap-3 overflow-hidden rounded-md px-2 py-1.5"
-          key={d.label}
+          key={d.id ?? d.label}
         >
           <div
             className="absolute inset-y-0 left-0 rounded-md"

@@ -239,10 +239,11 @@ export async function listTopImages(
   const { sql, params } = buildWhere(opts)
   const rows = await selectRows<{
     label: string
+    sourceHost: string
     requests: number
     bytes: number
   }>(
-    `SELECT concat(source_host, path) AS label, count() AS requests, sum(bytes_out) AS bytes
+    `SELECT source_host AS sourceHost, path AS label, count() AS requests, sum(bytes_out) AS bytes
      FROM request_events
      WHERE ${sql}
      GROUP BY source_host, path
@@ -251,6 +252,7 @@ export async function listTopImages(
     params,
   )
   return rows.map((r) => ({
+    sourceHost: r.sourceHost,
     label: r.label,
     requests: Number(r.requests ?? 0),
     bytes: Number(r.bytes ?? 0),

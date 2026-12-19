@@ -54,7 +54,10 @@ import { ProjectBreakdown } from '@/features/analytics/project-breakdown'
 import { ResponseLatencyCard } from '@/features/analytics/response-latency-card'
 import { AnalyticsBodySkeleton } from '@/features/analytics/skeletons'
 import { SourceSplitCards } from '@/features/analytics/source-split-cards'
-import { TopImagesCard } from '@/features/analytics/top-images-card'
+import {
+  type TopImageMetric,
+  TopImagesCard,
+} from '@/features/analytics/top-images-card'
 import { useAnalyticsQuery } from '@/features/analytics/use-analytics-query'
 import { useEdgeStats } from '@/features/analytics/use-edge-stats'
 import { getBillingStateFn } from '@/functions/billing'
@@ -320,6 +323,7 @@ function AnalyticsPage() {
   } = useEdgeStats({ ...boundedWindow, project: search.project })
   const [view, setView] = useState<AreaView>('requests')
   const [lens, setLens] = useState<ChartLens>('funnel')
+  const [topMetric, setTopMetric] = useState<TopImageMetric>('requests')
   const selectedRangeLabel =
     HISTORY_RANGES.find((item) => item.value === visibleRange)?.label ??
     visibleRange
@@ -710,8 +714,11 @@ function AnalyticsPage() {
 
         <div className="grid gap-4 lg:grid-cols-2">
           <TopImagesCard
-            topImages={data.topImages}
-            topImagesByBytes={data.topImagesByBytes}
+            images={
+              topMetric === 'bytes' ? data.topImagesByBytes : data.topImages
+            }
+            onMetricChange={setTopMetric}
+            topMetric={topMetric}
             windowDescription={windowDescription}
           />
 

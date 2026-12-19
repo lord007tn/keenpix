@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { BarList } from '@/components/app/bar-list'
 import {
   Card,
@@ -11,17 +10,19 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { compactNumber, humanBytes } from '@/shared/format'
 import type { TopImageRow } from '@/shared/types'
 
+export type TopImageMetric = 'requests' | 'bytes'
+
 export function TopImagesCard({
-  topImages,
-  topImagesByBytes,
+  images,
+  topMetric,
+  onMetricChange,
   windowDescription,
 }: {
-  topImages: TopImageRow[]
-  topImagesByBytes: TopImageRow[]
+  images: TopImageRow[]
+  topMetric: TopImageMetric
+  onMetricChange: (metric: TopImageMetric) => void
   windowDescription: string
 }) {
-  const [topMetric, setTopMetric] = useState<'requests' | 'bytes'>('requests')
-  const images = topMetric === 'bytes' ? topImagesByBytes : topImages
   return (
     <Card>
       <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
@@ -36,7 +37,7 @@ export function TopImagesCard({
           aria-label="Rank images by"
           onValueChange={(v: string[]) => {
             if (v[0] === 'requests' || v[0] === 'bytes') {
-              setTopMetric(v[0])
+              onMetricChange(v[0])
             }
           }}
           size="sm"
@@ -50,7 +51,10 @@ export function TopImagesCard({
       <CardContent>
         <BarList
           data={images.map((image) => ({
-            label: image.label,
+            id: JSON.stringify([image.sourceHost, image.label]),
+            label: image.sourceHost
+              ? image.sourceHost + image.label
+              : `Unknown host · ${image.label}`,
             value: image[topMetric],
           }))}
           renderLabel={(label) => {

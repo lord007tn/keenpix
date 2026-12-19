@@ -92,8 +92,10 @@ export interface StatusPoint {
 // A source host and path, aggregated across variants in the selected window.
 export interface TopImageRow {
   bytes: number
+  // Keep the original path-only label for clients using the earlier payload.
   label: string
   requests: number
+  sourceHost: string
 }
 
 export interface FormatSlice {
@@ -107,6 +109,7 @@ export interface FormatSlice {
 
 export interface TopItem {
   icon?: string
+  id?: string
   label: string
   sub?: string
   value: number

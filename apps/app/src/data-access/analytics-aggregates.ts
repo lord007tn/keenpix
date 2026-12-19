@@ -246,7 +246,8 @@ export async function listTopImages(
     take: 8,
   })
   return rows.map((r) => ({
-    label: r.sourceHost + r.path,
+    sourceHost: r.sourceHost,
+    label: r.path,
     requests: r._sum.requests ?? 0,
     bytes: Number(r._sum.bytesOut ?? 0n),
   }))

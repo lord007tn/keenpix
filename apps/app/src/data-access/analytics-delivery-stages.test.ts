@@ -49,14 +49,14 @@ describe('top images', () => {
       },
       {
         sourceHost: '',
-        path: '/old.png',
+        path: 'a.example/logo.png',
         _sum: { requests: 1, bytesOut: 500n },
       },
     ])
     expect(await listTopImages(scope, metric)).toEqual([
-      { label: 'a.example/logo.png', requests: 4, bytes: 9000 },
-      { label: 'b.example/logo.png', requests: 3, bytes: 1200 },
-      { label: '/old.png', requests: 1, bytes: 500 },
+      { sourceHost: 'a.example', label: '/logo.png', requests: 4, bytes: 9000 },
+      { sourceHost: 'b.example', label: '/logo.png', requests: 3, bytes: 1200 },
+      { sourceHost: '', label: 'a.example/logo.png', requests: 1, bytes: 500 },
     ])
     expect(groupBy).toHaveBeenLastCalledWith({
       by: ['sourceHost', 'path'],
@@ -81,12 +81,30 @@ describe('top images', () => {
     'bytes',
   ] as const)('ranks by %s over the same ClickHouse window', async (metric) => {
     queryRows.mockResolvedValueOnce([
-      { label: 'a.example/hero.png', requests: '1', bytes: '3000000' },
+      {
+        sourceHost: 'a.example',
+        label: '/hero.png',
+        requests: '2',
+        bytes: '3000000',
+      },
+      {
+        sourceHost: '',
+        label: 'a.example/hero.png',
+        requests: '1',
+        bytes: '500',
+      },
     ])
     expect(await clickhouseImages(scope, metric)).toEqual([
-      { label: 'a.example/hero.png', requests: 1, bytes: 3_000_000 },
+      {
+        sourceHost: 'a.example',
+        label: '/hero.png',
+        requests: 2,
+        bytes: 3_000_000,
+      },
+      { sourceHost: '', label: 'a.example/hero.png', requests: 1, bytes: 500 },
     ])
     const [sql, params] = queryRows.mock.calls.at(-1) ?? []
+    expect(sql).toContain('source_host AS sourceHost, path AS label')
     expect(sql.replace(/\s+/g, ' ')).toContain(
       `GROUP BY source_host, path ORDER BY ${metric} DESC, source_host ASC, path ASC LIMIT 8`,
     )
