@@ -1,5 +1,19 @@
 # @keenpix/app
 
+## 0.5.0
+
+### Minor Changes
+
+- Compare the same detail across an original image and two local encodes in the homepage playground.
+
+### Patch Changes
+
+- Updated dependencies
+  - @keenpix/transform@0.0.4
+  - @keenpix/docs@0.5.0
+  - @keenpix/cache@0.0.4
+  - @keenpix/core@0.5.0
+
 ## 0.4.0
 
 ### Minor Changes

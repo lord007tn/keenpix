@@ -1,5 +1,15 @@
 # @keenpix/transform-app
 
+## 0.5.0
+
+### Patch Changes
+
+- 29b23c7: Allow short bursts of image requests to wait for a free transform slot. Return a retryable busy response to prewarm workers when capacity is full.
+- 89c82e0: Allow operators to lower AVIF encoding effort on constrained transform servers. The default remains 3. Existing cached images stay valid until refresh.
+- Updated dependencies [89c82e0]
+  - @keenpix/transform@0.0.4
+  - @keenpix/cache@0.0.4
+
 ## 0.4.0
 
 ### Minor Changes

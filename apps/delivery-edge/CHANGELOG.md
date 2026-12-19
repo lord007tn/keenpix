@@ -1,5 +1,9 @@
 # @keenpix/delivery-edge
 
+## 0.5.0
+
+- Align with the platform release. The serving Worker code is unchanged.
+
 ## 0.4.0
 
 ## 0.3.3

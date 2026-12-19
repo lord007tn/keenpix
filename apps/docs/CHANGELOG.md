@@ -1,5 +1,11 @@
 # @keenpix/docs
 
+## 0.5.0
+
+### Minor Changes
+
+- Document reversible Next.js and Nuxt setup, CI image baselines, AVIF encoder effort and local self-hosting checks.
+
 ## 0.4.0
 
 ### Minor Changes

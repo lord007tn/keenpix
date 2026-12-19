@@ -1,5 +1,9 @@
 # @keenpix/core
 
+## 0.5.0
+
+- Align with the framework package family. The public API is unchanged.
+
 ## 0.4.0
 
 ### Minor Changes

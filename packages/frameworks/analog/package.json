@@ -1,6 +1,6 @@
 {
   "name": "@keenpix/analog",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Keenpix NgOptimizedImage loader for Analog and Angular.",
   "keywords": [
     "keenpix",

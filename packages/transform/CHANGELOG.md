@@ -1,5 +1,12 @@
 # @keenpix/transform
 
+## 0.0.4
+
+### Patch Changes
+
+- 89c82e0: Allow operators to lower AVIF encoding effort on constrained transform servers. The default remains 3. Existing cached images stay valid until refresh.
+  - @keenpix/core@0.5.0
+
 ## 0.0.3
 
 ### Patch Changes
