@@ -123,6 +123,7 @@ async function renderTransform(input: {
         ? optimizeSvgImage(originBytes)
         : (
             await transformImage(originBytes, input.transformOptions, {
+              avifEffort: env.KEENPIX_AVIF_EFFORT,
               maxDimension: env.KEENPIX_MAX_DIMENSION,
               maxInputPixels: env.KEENPIX_MAX_INPUT_PIXELS,
               watermarkBytes: watermark.value,

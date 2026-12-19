@@ -1,12 +1,14 @@
 import type sharp from 'sharp'
 import type { TransformOptions } from '../types'
 
-export function encodeFormat(pipeline: sharp.Sharp, opts: TransformOptions) {
+export function encodeFormat(
+  pipeline: sharp.Sharp,
+  opts: TransformOptions,
+  avifEffort = 3,
+) {
   switch (opts.format) {
     case 'avif':
-      // effort 4 is the default and very slow; 3 roughly halves encode CPU for
-      // a negligible size difference and matters on the cache-miss hot path.
-      return pipeline.avif({ quality: opts.quality, effort: 3 })
+      return pipeline.avif({ quality: opts.quality, effort: avifEffort })
     case 'gif':
       return pipeline.gif()
     case 'heif':
