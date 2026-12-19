@@ -1,6 +1,6 @@
 {
   "name": "@keenpix/vitepress",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Keenpix Vue image and theme integration for VitePress.",
   "keywords": [
     "keenpix",

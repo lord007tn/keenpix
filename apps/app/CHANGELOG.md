@@ -1,5 +1,16 @@
 # @keenpix/app
 
+## 0.7.1
+
+### Patch Changes
+
+- Rank Top images independently by delivered bytes and request count. Keep source hosts separate and preserve the selected metric across project changes.
+- Updated dependencies
+  - @keenpix/docs@0.7.1
+  - @keenpix/core@0.7.1
+  - @keenpix/transform@0.0.7
+  - @keenpix/cache@0.0.7
+
 ## 0.7.0
 
 ### Patch Changes

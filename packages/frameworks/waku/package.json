@@ -1,6 +1,6 @@
 {
   "name": "@keenpix/waku",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Keenpix image primitives for Waku.",
   "homepage": "https://keenpix.com",
   "repository": {

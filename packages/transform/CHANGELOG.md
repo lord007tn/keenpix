@@ -1,5 +1,12 @@
 # @keenpix/transform
 
+## 0.0.7
+
+### Patch Changes
+
+- Updated dependencies
+  - @keenpix/core@0.7.1
+
 ## 0.0.6
 
 ### Patch Changes

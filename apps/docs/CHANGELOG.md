@@ -1,5 +1,11 @@
 # @keenpix/docs
 
+## 0.7.1
+
+### Patch Changes
+
+- Explain how hourly PostgreSQL buckets affect the 24h view and how to diagnose full transform queues and expired waits.
+
 ## 0.7.0
 
 ### Minor Changes

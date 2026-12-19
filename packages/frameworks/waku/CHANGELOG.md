@@ -1,5 +1,12 @@
 # @keenpix/waku
 
+## 0.7.1
+
+### Patch Changes
+
+- Updated dependencies
+  - @keenpix/core@0.7.1
+
 ## 0.7.0
 
 ### Patch Changes
