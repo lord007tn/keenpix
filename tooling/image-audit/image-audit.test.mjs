@@ -17,6 +17,7 @@ import {
   readBaseline,
   updateBaseline,
 } from './baseline.mjs'
+import { compareLighthouseRuns, readLighthouseRun } from './lighthouse.mjs'
 import { parseSrcset } from './parse-srcset.mjs'
 
 const cappedWidthPattern = /1280w requests 800px/
@@ -25,6 +26,15 @@ const fingerprintPattern = /^[0-9a-f]{16}$/
 const newFindingPattern = /missing-sizes \(image 2, line 1\) \[new\]/
 const newSummaryPattern = /1 new \(1 warnings\), 1 recurring, 0 fixed/
 const fixedPattern = /FIXED WARNING missing-sizes/
+const lighthouseHeaderPattern = /Lighthouse comparison: mobile, same final URL/
+const lighthouseSavingsPattern =
+  /Image delivery estimated savings: 100000 -> 130000 bytes \(\+30000\), no limit set/
+const lighthouseFailedPattern =
+  /Lab LCP: 2500 -> 2700 ms \(\+200\), limit \+100 ms, FAILED/
+const lighthouseMissingPattern =
+  /Lab LCP: not in the before report, not compared/
+const missingNotZeroPattern = /not treated as zero/
+const deviceMismatchPattern = /different devices \(mobile and desktop\)/
 const selectorErrorPattern = /--lcp is not a valid CSS selector/
 const cliPath = fileURLToPath(new URL('./cli.mjs', import.meta.url))
 const config = createManagedKeenpixConfig('project_1')
@@ -447,6 +457,163 @@ test('CLI accepts a baseline and blocks a new problem in CI', () => {
       assert.ok(!output.includes(secret))
       assert.ok(!output.includes('example.com'))
       assert.ok(!output.includes('<img'))
+    }
+  } finally {
+    rmSync(directory, { force: true, recursive: true })
+  }
+})
+
+const lighthouseReport = ({
+  device = 'mobile',
+  finalUrl = 'https://example.com/private?token=do-not-print',
+  lcp = 2500.4,
+  savings = [{ wastedBytes: 60_000 }, { wastedBytes: 40_000 }],
+  wrap = false,
+} = {}) => {
+  const audits = {}
+  if (lcp !== null) {
+    audits['largest-contentful-paint'] = {
+      numericValue: lcp,
+      scoreDisplayMode: 'numeric',
+    }
+  }
+  if (savings !== null) {
+    audits['image-delivery-insight'] = {
+      details: { items: savings, type: 'table' },
+      scoreDisplayMode: 'metricSavings',
+    }
+  }
+  const report = {
+    audits,
+    configSettings: { formFactor: device, throttlingMethod: 'simulate' },
+    finalDisplayedUrl: finalUrl,
+    lighthouseVersion: '12.8.0',
+  }
+  return wrap ? { id: finalUrl, lighthouseResult: report } : report
+}
+
+test('reads Lighthouse runs without turning missing data into zero', () => {
+  const run = readLighthouseRun(lighthouseReport({ wrap: true }))
+  assert.equal(run.device, 'mobile')
+  assert.equal(run.lcpMs, 2500)
+  assert.equal(run.wastedBytes, 100_000)
+  assert.equal(readLighthouseRun({ audits: {} }), undefined)
+
+  const empty = readLighthouseRun(lighthouseReport({ savings: [] }))
+  assert.equal(empty.wastedBytes, 0)
+  for (const savings of [null, [{ url: 'a' }], [{ wastedBytes: -1 }]]) {
+    assert.equal(
+      readLighthouseRun(lighthouseReport({ savings })).wastedBytes,
+      undefined,
+    )
+  }
+  const failedAudit = lighthouseReport()
+  failedAudit.audits['image-delivery-insight'].scoreDisplayMode = 'error'
+  failedAudit.audits['largest-contentful-paint'].scoreDisplayMode =
+    'notApplicable'
+  assert.equal(readLighthouseRun(failedAudit).wastedBytes, undefined)
+  assert.equal(readLighthouseRun(failedAudit).lcpMs, undefined)
+
+  const compared = compareLighthouseRuns(
+    readLighthouseRun(lighthouseReport({ savings: null })),
+    readLighthouseRun(lighthouseReport({ lcp: 2600 })),
+    { lcpMs: 50 },
+  )
+  assert.deepEqual(compared.metrics.imageDeliveryWastedBytes, {
+    after: 100_000,
+    before: null,
+    change: null,
+    maxIncrease: null,
+    status: 'unavailable',
+  })
+  assert.equal(compared.metrics.lcpMs.change, 100)
+  assert.equal(compared.metrics.lcpMs.status, 'failed')
+})
+
+test('CLI compares two Lighthouse runs with explicit limits', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'keenpix-lighthouse-'))
+  const secret = 'do-not-print'
+  const save = (name, options) =>
+    writeFileSync(
+      join(directory, name),
+      JSON.stringify(lighthouseReport(options)),
+    )
+  const run = (...args) =>
+    spawnSync(process.execPath, [cliPath, ...args], {
+      cwd: directory,
+      encoding: 'utf8',
+    })
+  const compare = (before, after, ...args) =>
+    run('--lighthouse-before', before, '--lighthouse-after', after, ...args)
+  try {
+    save('before.json', {})
+    save('after.json', {
+      lcp: 2700,
+      savings: [{ wastedBytes: 130_000 }],
+      wrap: true,
+    })
+    save('desktop.json', { device: 'desktop' })
+    save('other-url.json', { finalUrl: `https://example.com/${secret}/other` })
+    save('no-lcp.json', { lcp: null })
+    writeFileSync(join(directory, 'html.json'), `{"note": "${secret}"}`)
+
+    const report = compare('before.json', 'after.json')
+    assert.equal(report.status, 0)
+    assert.match(report.stdout, lighthouseHeaderPattern)
+    assert.match(report.stdout, lighthouseSavingsPattern)
+
+    const passed = compare(
+      'before.json',
+      'after.json',
+      '--max-wasted-bytes-increase',
+      '30000',
+      '--format',
+      'json',
+    )
+    assert.equal(passed.status, 0)
+    const json = JSON.parse(passed.stdout)
+    assert.equal(json.device, 'mobile')
+    assert.equal(json.metrics.imageDeliveryWastedBytes.status, 'passed')
+    assert.equal(json.metrics.lcpMs.status, 'not-checked')
+
+    const failed = compare(
+      'before.json',
+      'after.json',
+      '--max-lcp-increase-ms',
+      '100',
+    )
+    assert.equal(failed.status, 1)
+    assert.match(failed.stdout, lighthouseFailedPattern)
+
+    // A missing metric is reported, and fails only when a limit needs it.
+    const missing = compare('no-lcp.json', 'after.json')
+    assert.equal(missing.status, 0)
+    assert.match(missing.stdout, lighthouseMissingPattern)
+
+    const invalid = [
+      compare('no-lcp.json', 'after.json', '--max-lcp-increase-ms', '0'),
+      compare('before.json', 'desktop.json'),
+      compare('before.json', 'other-url.json'),
+      compare('before.json', 'html.json'),
+      compare('before.json', 'missing.json'),
+      compare('before.json', `https://example.com/?token=${secret}`),
+      compare('before.json', 'after.json', '--max-lcp-increase-ms', '-1'),
+      compare('before.json', 'after.json', '--baseline', 'baseline.json'),
+      run('--lighthouse-before', 'before.json'),
+      run('page.html', '--max-lcp-increase-ms', '100'),
+    ]
+    for (const result of invalid) {
+      assert.equal(result.status, 2)
+      assert.equal(result.stdout, '')
+    }
+    assert.match(invalid[0].stderr, missingNotZeroPattern)
+    assert.match(invalid[1].stderr, deviceMismatchPattern)
+
+    for (const result of [report, passed, failed, missing, ...invalid]) {
+      const output = `${result.stdout}${result.stderr}`
+      assert.ok(!output.includes(secret))
+      assert.ok(!output.includes('example.com'))
+      assert.ok(!output.includes('.json'))
     }
   } finally {
     rmSync(directory, { force: true, recursive: true })

@@ -16,8 +16,14 @@ import {
   readBaseline,
   updateBaseline,
 } from './baseline.mjs'
+import {
+  compareLighthouseRuns,
+  lighthouseMetrics,
+  readLighthouseRun,
+} from './lighthouse.mjs'
 
 const usage = `Usage: node tooling/image-audit/cli.mjs <rendered.html> [options]
+       node tooling/image-audit/cli.mjs --lighthouse-before <file> --lighthouse-after <file> [options]
 
 Options:
   --prewarm <file>   Prewarm request JSON
@@ -33,6 +39,16 @@ Options:
   --page <id>        Stable page name in the baseline (default: the HTML path)
   --help             Show this help
 
+Lighthouse comparison (instead of an HTML file):
+  --lighthouse-before <file>, --lighthouse-after <file>
+                     Saved Lighthouse or PageSpeed Insights JSON for the same
+                     final URL and device
+  --max-wasted-bytes-increase <bytes>
+                     Exit 1 when image delivery estimated savings grow by more
+  --max-lcp-increase-ms <ms>
+                     Exit 1 when lab LCP grows by more
+  --format <type>    human (default) or json
+
 Exit codes: 0 passed, 1 check failed, 2 invalid input.
 `
 
@@ -41,6 +57,30 @@ const prewarmFits = ['cover', 'contain', 'fill', 'inside']
 const projectFits = [...prewarmFits, 'outside']
 const maxProjectWidth = 10_000
 const urlPattern = /^https?:/i
+const htmlOnlyOptions = [
+  'baseline',
+  'fail-on-new',
+  'lcp',
+  'page',
+  'prewarm',
+  'project',
+  'strict',
+  'write-baseline',
+]
+const lighthouseLimits = {
+  imageDeliveryWastedBytes: {
+    label: 'Image delivery estimated savings',
+    max: 1_000_000_000,
+    option: 'max-wasted-bytes-increase',
+    unit: 'bytes',
+  },
+  lcpMs: {
+    label: 'Lab LCP',
+    max: 600_000,
+    option: 'max-lcp-increase-ms',
+    unit: 'ms',
+  },
+}
 
 // Messages from this class are fixed text. Other errors can quote file content.
 class InputError extends Error {}
@@ -252,6 +292,10 @@ function readArguments() {
         help: { type: 'boolean' },
         host: { default: [], multiple: true, type: 'string' },
         lcp: { type: 'string' },
+        'lighthouse-after': { type: 'string' },
+        'lighthouse-before': { type: 'string' },
+        'max-lcp-increase-ms': { type: 'string' },
+        'max-wasted-bytes-increase': { type: 'string' },
         page: { type: 'string' },
         prewarm: { type: 'string' },
         project: { type: 'string' },
@@ -264,11 +308,147 @@ function readArguments() {
   }
 }
 
+function readLighthouseFile(path, label) {
+  if (urlPattern.test(path)) {
+    throw new InputError(
+      'URLs are not fetched. Pass saved Lighthouse JSON files.',
+    )
+  }
+  const run = readLighthouseRun(readJsonObject(path, `${label} Lighthouse`))
+  if (!run) {
+    throw new InputError(`The ${label} file is not a Lighthouse report.`)
+  }
+  if (run.failed) {
+    throw new InputError(
+      `The ${label} Lighthouse run has a runtime error, so its metrics cannot be used.`,
+    )
+  }
+  if (!run.device) {
+    throw new InputError(
+      `The ${label} Lighthouse report does not say whether it ran as mobile or desktop.`,
+    )
+  }
+  if (!run.finalUrl) {
+    throw new InputError(
+      `The ${label} Lighthouse report does not include its final URL.`,
+    )
+  }
+  return run
+}
+
+function formatLighthouseHuman({ device, metrics }) {
+  const lines = [`Lighthouse comparison: ${device}, same final URL.`]
+  for (const { name } of lighthouseMetrics) {
+    const { after, before, change, maxIncrease, status } = metrics[name]
+    const { label, unit } = lighthouseLimits[name]
+    if (status === 'unavailable') {
+      const missing = [before === null && 'before', after === null && 'after']
+        .filter(Boolean)
+        .join(' and ')
+      lines.push(`${label}: not in the ${missing} report, not compared.`)
+      continue
+    }
+    const limit =
+      maxIncrease === null
+        ? 'no limit set'
+        : `limit +${maxIncrease} ${unit}, ${status.toUpperCase()}`
+    lines.push(
+      `${label}: ${before} -> ${after} ${unit} (${change > 0 ? '+' : ''}${change}), ${limit}.`,
+    )
+  }
+  lines.push('These are two lab runs. A change does not show what caused it.')
+  return `${lines.join('\n')}\n`
+}
+
+function runLighthouse(positionals, values) {
+  if (positionals.length) {
+    throw new InputError(
+      'Pass either one HTML file or two Lighthouse files, not both.',
+    )
+  }
+  if (
+    htmlOnlyOptions.some((option) => values[option] !== undefined) ||
+    values.host.length
+  ) {
+    throw new InputError(
+      'HTML audit options cannot be used with a Lighthouse comparison.',
+    )
+  }
+  if (!(values['lighthouse-before'] && values['lighthouse-after'])) {
+    throw new InputError(
+      'Pass both --lighthouse-before and --lighthouse-after.',
+    )
+  }
+  readChoice(values.format, ['human', 'json'], '--format')
+  const limits = {}
+  for (const { name } of lighthouseMetrics) {
+    const { max, option } = lighthouseLimits[name]
+    limits[name] = readInteger(values[option], 0, max, `--${option}`)
+  }
+  const before = readLighthouseFile(values['lighthouse-before'], 'before')
+  const after = readLighthouseFile(values['lighthouse-after'], 'after')
+  if (before.device !== after.device) {
+    throw new InputError(
+      `The Lighthouse runs used different devices (${before.device} and ${after.device}). Compare one device at a time.`,
+    )
+  }
+  if (before.finalUrl !== after.finalUrl) {
+    throw new InputError('The Lighthouse runs ended on different final URLs.')
+  }
+  if (
+    before.throttling &&
+    after.throttling &&
+    before.throttling !== after.throttling
+  ) {
+    throw new InputError(
+      'The Lighthouse runs used different throttling methods.',
+    )
+  }
+  for (const { key, name } of lighthouseMetrics) {
+    const { option } = lighthouseLimits[name]
+    if (
+      limits[name] !== undefined &&
+      (before[key] === undefined || after[key] === undefined)
+    ) {
+      throw new InputError(
+        `--${option} needs its value in both Lighthouse reports, and one report has none. A missing value is not treated as zero.`,
+      )
+    }
+  }
+
+  const comparison = compareLighthouseRuns(before, after, limits)
+  process.stdout.write(
+    values.format === 'json'
+      ? `${JSON.stringify(comparison, null, 2)}\n`
+      : formatLighthouseHuman(comparison),
+  )
+  if (
+    Object.values(comparison.metrics).some(({ status }) => status === 'failed')
+  ) {
+    process.exitCode = 1
+  }
+}
+
 function run() {
   const { positionals, values } = readArguments()
   if (values.help) {
     process.stdout.write(usage)
     return
+  }
+  if (
+    values['lighthouse-before'] !== undefined ||
+    values['lighthouse-after'] !== undefined
+  ) {
+    runLighthouse(positionals, values)
+    return
+  }
+  if (
+    values['max-lcp-increase-ms'] !== undefined ||
+    values['max-wasted-bytes-increase'] !== undefined
+  ) {
+    throw new InputError(
+      'Lighthouse limits need --lighthouse-before and --lighthouse-after.',
+    )
   }
   if (positionals.length !== 1) {
     throw new InputError('Pass exactly one rendered HTML file.')
@@ -343,8 +523,13 @@ function run() {
 try {
   run()
 } catch (error) {
+  const failure = process.argv.some((argument) =>
+    argument.startsWith('--lighthouse-'),
+  )
+    ? 'The comparison failed while processing the Lighthouse reports.'
+    : 'The audit failed while processing the HTML.'
   process.stderr.write(
-    `${error instanceof InputError ? error.message : 'The audit failed while processing the HTML.'}\n`,
+    `${error instanceof InputError ? error.message : failure}\n`,
   )
   process.exitCode = 2
 }
