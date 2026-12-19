@@ -169,13 +169,13 @@ function FirstImageGuide({ project, initiallyOpen = true }: GuideProps) {
     if (project.requireSignedUrls) {
       const options = [
         project.signedUrlTtlSeconds
-          ? `    expiresAt: Date.now() + ${project.signedUrlTtlSeconds} * 1000,\n`
+          ? `      expiresAt: Date.now() + ${project.signedUrlTtlSeconds} * 1000,\n`
           : '',
-        '    keyVersion: Number(process.env.KEENPIX_SIGNING_KEY_VERSION),\n',
+        '      keyVersion: Number(process.env.KEENPIX_SIGNING_KEY_VERSION),\n',
         cloud
-          ? `    signatureParams: { project: ${JSON.stringify(project.id)} },\n`
+          ? `      signatureParams: { project: ${JSON.stringify(project.id)} },\n`
           : '',
-        '    src: source,\n',
+        '      src: source,\n',
       ].join('')
       code = `// Run on your server${project.signedUrlTtlSeconds ? '' : ' or at build time'}. Never send the secret to the browser.
 import { signTransformUrl } from '@keenpix/sdk/signing'
@@ -183,19 +183,21 @@ import { signTransformUrl } from '@keenpix/sdk/signing'
 const source = ${JSON.stringify(image.src)}
 const widths = [${widths.join(', ')}]
 
-const urls = widths.map((width) => {
-  const url = new URL(${JSON.stringify(imageUrl)})
-  url.searchParams.set('w', String(width))
-  return signTransformUrl(url, process.env.KEENPIX_SIGNING_SECRET, {
-${options}  })
-})
+// Call getImage() on each server render and pass its attributes to <img>.
+export function getImage() {
+  const urls = widths.map((width) => {
+    const url = new URL(${JSON.stringify(imageUrl)})
+    url.searchParams.set('w', String(width))
+    return signTransformUrl(url, process.env.KEENPIX_SIGNING_SECRET, {
+${options}    })
+  })
 
-// Pass these to your <img> as src, srcset, sizes, and alt.
-export const image = {
-  src: urls[${widths.indexOf(displayWidth)}],
-  srcset: urls.map((url, index) => \`\${url} \${widths[index]}w\`).join(', '),
-  sizes: '(max-width: ${displayWidth}px) 100vw, ${displayWidth}px',
-  alt: ${JSON.stringify(alt)},
+  return {
+    src: urls[${widths.indexOf(displayWidth)}],
+    srcset: urls.map((url, index) => \`\${url} \${widths[index]}w\`).join(', '),
+    sizes: '(max-width: ${displayWidth}px) 100vw, ${displayWidth}px',
+    alt: ${JSON.stringify(alt)},
+  }
 }`
     } else {
       const preview = new URL(imageUrl)
@@ -483,8 +485,8 @@ export const image = {
                     {project.signedUrlTtlSeconds ? (
                       <p className="text-muted-foreground">
                         These URLs expire after {project.signedUrlTtlSeconds}{' '}
-                        seconds. Generate them for each page render, not once at
-                        build time.
+                        seconds. Call <code>getImage()</code> on each server
+                        render and expire cached HTML before the URLs expire.
                       </p>
                     ) : null}
                   </>

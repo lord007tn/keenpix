@@ -58,7 +58,11 @@ export function parseSrcset(value) {
     ) {
       invalidCount += 1
     } else {
-      candidates.push({ url, width: width && Number.parseInt(width, 10) })
+      candidates.push(
+        width
+          ? { url, width: Number.parseInt(width, 10) }
+          : { url, density: density ? Number.parseFloat(density) : 1 },
+      )
     }
   }
   return { candidates, invalidCount }

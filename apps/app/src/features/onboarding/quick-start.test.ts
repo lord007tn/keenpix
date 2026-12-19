@@ -300,7 +300,17 @@ describe('signed projects', () => {
     const code = container.querySelector('pre')?.textContent ?? ''
     expect(code).toContain(`const source = ${JSON.stringify(photo)}`)
     expect(code).toContain('const widths = [400, 800, 1200, 1600]')
-    expect(code).toContain('src: urls[1]')
+    expect(code).toContain(
+      'export function getImage() {\n  const urls = widths.map(',
+    )
+    expect(code).toContain('  return {\n    src: urls[1]')
+    expect(container.textContent).toContain('getImage()')
+    if (ttl) {
+      expect(container.textContent).toContain('each server render')
+      expect(code.indexOf('Date.now()')).toBeGreaterThan(
+        code.indexOf('export function getImage()'),
+      )
+    }
     expect(code).toContain(
       'signTransformUrl(url, process.env.KEENPIX_SIGNING_SECRET',
     )

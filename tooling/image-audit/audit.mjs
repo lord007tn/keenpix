@@ -25,11 +25,7 @@ const knownFormats = new Set([
 ])
 const prewarmAutoAccept = 'image/avif,image/webp,image/*'
 
-function readKeenpixUrl(value, baseUrl, hosts) {
-  if (!URL.canParse(value, baseUrl)) {
-    return
-  }
-  const url = new URL(value, baseUrl)
+function readKeenpixUrl(url, hosts) {
   const match = deliveryPathPattern.exec(url.pathname)
   if (!(match && ['http:', 'https:'].includes(url.protocol))) {
     return
@@ -286,7 +282,54 @@ function auditPrewarm(set, prewarm, project, usedWidths, report) {
   }
 }
 
-function auditPreloads(document, images, readImage, addFinding) {
+function readSourceSet(owner, hosts) {
+  const preload = owner.localName === 'link'
+  const parsed = parseSrcset(
+    owner.getAttribute(preload ? 'imagesrcset' : 'srcset') ?? '',
+  )
+  const responsive = parsed.candidates.length > 0
+  const usesWidths = parsed.candidates.some(({ width }) => width)
+  const fallback =
+    owner.localName === 'source'
+      ? null
+      : owner.getAttribute(preload ? 'href' : 'src')
+  if (
+    fallback &&
+    !usesWidths &&
+    !parsed.candidates.some(({ density }) => density === 1)
+  ) {
+    parsed.candidates.push({ url: fallback, density: 1 })
+  }
+
+  // Compare all selectable URLs, even if only some use Keenpix. For duplicate
+  // descriptors the browser uses the first candidate.
+  const mapping = new Map()
+  const candidates = []
+  for (const { url, width, density } of parsed.candidates) {
+    const descriptor = width ? `${width}w` : `${density}x`
+    if (mapping.has(descriptor)) {
+      continue
+    }
+    const resolved = URL.parse(url, owner.baseURI)
+    mapping.set(descriptor, resolved?.href ?? url)
+    const image = resolved && readKeenpixUrl(resolved, hosts)
+    if (image) {
+      candidates.push({ descriptorWidth: width, image })
+    }
+  }
+  return {
+    candidates,
+    invalid:
+      parsed.invalidCount > 0 ||
+      mapping.size !== parsed.candidates.length ||
+      (usesWidths && parsed.candidates.some(({ width }) => !width)),
+    mapping,
+    responsive,
+    usesWidths,
+  }
+}
+
+function auditPreloads(document, images, hosts, addFinding) {
   for (const link of document.querySelectorAll(
     'link[rel][href], link[rel][imagesrcset]',
   )) {
@@ -297,28 +340,19 @@ function auditPreloads(document, images, readImage, addFinding) {
     ) {
       continue
     }
-    const srcset = link.getAttribute('imagesrcset')
-    const parsed = srcset ? parseSrcset(srcset) : undefined
-    const urls = (
-      parsed
-        ? parsed.candidates.map(({ url }) => url)
-        : [link.getAttribute('href')]
-    )
-      .map((url) => readImage(url)?.href)
-      .filter(Boolean)
-    if (!urls.length) {
+    const preload = readSourceSet(link, hosts)
+    if (!preload.candidates.length) {
       continue
     }
-    const matches = images.flatMap((image) =>
+    const urls = new Set(preload.candidates.map(({ image }) => image.href))
+    const overlaps = images.flatMap((image) =>
       image.sets
         .filter((set) =>
-          set.candidates.some((candidate) =>
-            urls.includes(candidate.image.href),
-          ),
+          set.candidates.some((candidate) => urls.has(candidate.image.href)),
         )
         .map((set) => ({ ...set, lazy: image.lazy })),
     )
-    if (!matches.length) {
+    if (!overlaps.length) {
       addFinding(
         link,
         'preload-unused',
@@ -328,7 +362,32 @@ function auditPreloads(document, images, readImage, addFinding) {
       )
       continue
     }
-    if (matches.every(({ lazy }) => lazy)) {
+    const matches = preload.responsive
+      ? overlaps.filter(
+          ({ mapping }) =>
+            mapping.size === preload.mapping.size &&
+            [...mapping].every(
+              ([descriptor, href]) => preload.mapping.get(descriptor) === href,
+            ),
+        )
+      : overlaps
+    if (!matches.length) {
+      addFinding(
+        link,
+        'preload-srcset-mismatch',
+        'warning',
+        'The preload and image use different responsive URLs or descriptors.',
+        'Copy the full image srcset to imagesrcset and match the fallback URL.',
+      )
+      continue
+    }
+    const imageSizes = (link.getAttribute('imagesizes') ?? '')
+      .trim()
+      .replace(/\s+/g, ' ')
+    const sameSizes = preload.usesWidths
+      ? matches.filter(({ sizes }) => sizes === imageSizes)
+      : matches
+    if ((sameSizes.length ? sameSizes : matches).every(({ lazy }) => lazy)) {
       addFinding(
         link,
         'preload-lazy-conflict',
@@ -337,7 +396,7 @@ function auditPreloads(document, images, readImage, addFinding) {
         'Remove the preload, or remove lazy loading if the image is the main visible image.',
       )
     }
-    if (!parsed && matches.every(({ responsive }) => responsive)) {
+    if (!preload.responsive && matches.every(({ responsive }) => responsive)) {
       addFinding(
         link,
         'preload-not-responsive',
@@ -346,13 +405,7 @@ function auditPreloads(document, images, readImage, addFinding) {
         'Copy srcset and sizes to imagesrcset and imagesizes on the preload.',
       )
     }
-    const imageSizes = (link.getAttribute('imagesizes') ?? '')
-      .trim()
-      .replace(/\s+/g, ' ')
-    if (
-      parsed?.candidates.some(({ width }) => width) &&
-      matches.every(({ sizes }) => sizes !== imageSizes)
-    ) {
+    if (!sameSizes.length) {
       addFinding(
         link,
         'preload-sizes-mismatch',
@@ -393,8 +446,6 @@ export function auditHtml(
       severity,
     })
   }
-  const readImage = (value) =>
-    readKeenpixUrl(value ?? '', document.baseURI, hosts)
   const prewarm = prewarmInput && resolvePrewarm(prewarmInput, project)
   const usedWidths = new Set()
   let prewarmMatches = 0
@@ -409,38 +460,23 @@ export function auditHtml(
           )
         : []
     const sets = [...sources, element].flatMap((owner) => {
-      const parsed = parseSrcset(owner.getAttribute('srcset') ?? '')
-      const raw = parsed.candidates.map(({ url, width }) => ({
-        descriptorWidth: width,
-        url,
-      }))
-      const usesWidths = raw.some(({ descriptorWidth }) => descriptorWidth)
-      // Browsers ignore src when srcset supplies width candidates.
-      if (owner === element && !usesWidths) {
-        raw.push({ url: element.getAttribute('src') })
-      }
-      const candidates = raw.flatMap(({ descriptorWidth, url }) => {
-        const image = readImage(url)
-        return image ? [{ descriptorWidth, image }] : []
-      })
-      return candidates.length
+      const set = readSourceSet(owner, hosts)
+      return set.candidates.length
         ? [
             {
-              candidates,
-              invalid:
-                parsed.invalidCount > 0 ||
-                (usesWidths &&
-                  raw.some(({ descriptorWidth }) => !descriptorWidth)),
+              ...set,
               owner,
-              responsive: parsed.candidates.length > 0,
-              sizes: (owner.getAttribute('sizes') ?? '')
+              sizes: (
+                owner.getAttribute('sizes') ??
+                element.getAttribute('sizes') ??
+                ''
+              )
                 .trim()
                 .replace(/\s+/g, ' '),
               type:
                 owner === element
                   ? undefined
                   : owner.getAttribute('type')?.trim().toLowerCase(),
-              usesWidths,
             },
           ]
         : []
@@ -555,7 +591,7 @@ export function auditHtml(
       'Reserve high priority for the one or two most important visible images.',
     )
   }
-  auditPreloads(document, images, readImage, addFinding)
+  auditPreloads(document, images, hosts, addFinding)
 
   if (lcpSelector) {
     const target = document.querySelector(lcpSelector)

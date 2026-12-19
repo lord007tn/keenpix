@@ -57,6 +57,13 @@ export function OwnImagePlayground() {
   // replace a later one.
   const latestLoad = useRef(0)
 
+  useEffect(() => {
+    return () => {
+      // A decode can finish after navigation, when no source cleanup can run.
+      latestLoad.current += 1
+    }
+  }, [])
+
   const maxWidth = source ? Math.min(source.width, MAX_OUTPUT_WIDTH) : 1600
   const widthOptions = [
     ...WIDTH_PRESETS.filter((preset) => preset < maxWidth),

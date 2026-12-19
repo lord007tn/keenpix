@@ -51,6 +51,19 @@ test('accepts a responsive image that matches its prewarm settings', () => {
   assert.deepEqual(codes(image(), { prewarm, project }), [])
 })
 
+test('audits src only when the browser needs it as the 1x source', () => {
+  const fallback = url({})
+  const small = url({ width: 640 })
+  const large = url({ width: 1280 })
+  const tag = (set) =>
+    `<img width="640" height="360" src="${fallback}" srcset="${set}">`
+  for (const descriptor of [' 1x', ' 1.0x', '']) {
+    assert.deepEqual(codes(tag(`${small}${descriptor}, ${large} 2x`)), [])
+  }
+  assert.deepEqual(codes(tag(`${large} 2x`)), ['missing-transform-size'])
+  assert.deepEqual(codes(image(`src="${fallback}"`)), [])
+})
+
 test('uses the project quality when a URL omits q', () => {
   assert.deepEqual(
     codes(image(), { prewarm, project: { defaultQuality: 82 } }),
@@ -158,6 +171,39 @@ test('compares image preloads with rendered images', () => {
   assert.deepEqual(codes(preload(`href="${url({ width: 320 })}"`) + image()), [
     'preload-unused',
   ])
+})
+
+test('compares the entire responsive preload with a single image regardless of order', () => {
+  const small = url({ width: 640 })
+  const large = url({ width: 1280 })
+  const preload = (set) =>
+    `<link rel="preload" as="image" imagesrcset="${set}" imagesizes="100vw">`
+  const reversed = preload(`${large} 1280w, ${small} 640w`)
+  assert.deepEqual(codes(reversed + image()), [])
+  for (const set of [
+    `${small} 640w, ${url({ width: 1280, quality: 65 })} 1280w`,
+    `${small} 640w, ${large} 1440w`,
+    `${small} 640w`,
+    `${small} 640w, /other.jpg 1280w`,
+  ]) {
+    assert.deepEqual(codes(preload(set) + image()), ['preload-srcset-mismatch'])
+  }
+  const partial = `<img width="640" height="360" sizes="100vw" srcset="${small} 640w">`
+  assert.deepEqual(codes(reversed + partial + image('loading="lazy"')), [
+    'preload-lazy-conflict',
+  ])
+  const density = `<img width="640" height="360" src="${small}" srcset="${large} 2x">`
+  assert.deepEqual(codes(preload(`${small}, ${large} 2x`) + density), [])
+  assert.deepEqual(codes(preload(`${small} 1x, ${large} 3x`) + density), [
+    'preload-srcset-mismatch',
+  ])
+  assert.deepEqual(
+    codes(
+      `<link rel="preload" as="image" href="${small}" imagesrcset="${large} 2x">` +
+        density,
+    ),
+    [],
+  )
 })
 
 test('recognizes self-hosted, query, relative, and custom-domain URLs', () => {
