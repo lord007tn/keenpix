@@ -1,4 +1,5 @@
 export { PREWARM_CONTRACT_VERSION } from '@keenpix/contracts/transform'
+export { DelayedError, type Job } from 'bullmq'
 export {
   createQueueProducerConnection,
   createQueueWorkerConnection,

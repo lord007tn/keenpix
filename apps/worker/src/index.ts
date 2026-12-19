@@ -42,7 +42,7 @@ const processPrewarm = createPrewarmProcessor({
 const worker = createPrewarmWorker(
   workerConnection,
   env.KEENPIX_WORKER_CONCURRENCY,
-  (job) =>
+  (job, token) =>
     runWithLogContext(
       {
         correlationId: job.data.correlationId,
@@ -50,7 +50,7 @@ const worker = createPrewarmWorker(
         jobName: job.name,
         queue: job.queueName,
       },
-      () => processPrewarm(job.data),
+      () => processPrewarm(job, token),
     ),
 )
 const prewarmQueue = createPrewarmQueue(queueConnection)
