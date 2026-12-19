@@ -6,6 +6,7 @@ import {
 } from '@keenpix/contracts'
 import { prisma } from '@keenpix/database'
 import { createLogger, runWithLogContext } from '@keenpix/logger'
+import { getTransformErrorStatus } from '@keenpix/transform'
 import dayjs from 'dayjs'
 import { Hono } from 'hono'
 import { env } from './env'
@@ -133,6 +134,13 @@ export function createTransformApp() {
       ),
     )
     .onError((error, context) => {
+      if (getTransformErrorStatus(error) === 503) {
+        context.header('retry-after', '1')
+        return context.json(
+          { error: 'Image transform is busy. Retry shortly.' },
+          503,
+        )
+      }
       logger.error({ error }, 'unhandled transform request error')
       return context.json({ error: 'Internal server error' }, 500)
     })
