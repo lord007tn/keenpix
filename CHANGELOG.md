@@ -2,6 +2,12 @@
 
 All notable changes to Keenpix are documented here.
 
+## [v0.7.0] - 2026-12-19
+
+- Opt in to `onLayoutShift` in `@keenpix/core/monitor` to identify images that moved together. Each unexpected shift has one score.
+- Enable `includeLcpPhases` to see which part of an image's Largest Contentful Paint took the most time. If the browser cannot provide a reliable breakdown, the total stays available.
+- Both options are off by default. Existing reporting callbacks keep the same output until you opt in.
+
 ## [v0.6.0] - 2026-12-19
 
 - Audit mobile and desktop together, retry each device independently and download a checklist that omits file names and image paths.

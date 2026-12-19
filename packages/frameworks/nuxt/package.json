@@ -1,6 +1,6 @@
 {
   "name": "@keenpix/nuxt",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Keenpix custom provider for Nuxt Image.",
   "keywords": [
     "keenpix",

@@ -1,6 +1,6 @@
 {
   "name": "@keenpix/svelte",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "SSR-safe responsive Keenpix image attributes for Svelte.",
   "keywords": [
     "keenpix",

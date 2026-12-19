@@ -1,5 +1,12 @@
 # @keenpix/transform-app
 
+## 0.7.0
+
+### Patch Changes
+
+- @keenpix/transform@0.0.6
+- @keenpix/cache@0.0.6
+
 ## 0.6.0
 
 ### Patch Changes
