@@ -28,6 +28,7 @@ import { applyWatermark } from './watermark'
 sharp.concurrency(1)
 
 export interface TransformRuntimeLimits {
+  avifEffort?: number
   maxDimension: number
   maxInputPixels: number
   watermarkBytes?: Buffer
@@ -123,7 +124,7 @@ export async function transformImage(
     pipeline = await applyWatermark(pipeline, opts, limits.watermarkBytes)
   }
   pipeline = applyMetadataPolicy(pipeline, opts)
-  pipeline = encodeFormat(pipeline, opts)
+  pipeline = encodeFormat(pipeline, opts, limits.avifEffort)
   const { data, info } = await pipeline.toBuffer({ resolveWithObject: true })
   return {
     data,

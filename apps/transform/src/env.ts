@@ -10,6 +10,10 @@ export const env = z
     CLOUDFLARE_SAAS_EDGE_SECRET: z.string().min(32).optional(),
     DATABASE_URL: z.string().min(1),
     KEENPIX_APP_URL: z.url().default('https://keenpix.com'),
+    KEENPIX_AVIF_EFFORT: z
+      .enum(['0', '1', '2', '3'])
+      .default('3')
+      .transform(Number),
     KEENPIX_CACHE_CONTROL: z
       .string()
       .min(1)

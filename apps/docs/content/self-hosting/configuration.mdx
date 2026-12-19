@@ -123,7 +123,14 @@ only needs the zone-scoped **Analytics → Read** permission.
 | `KEENPIX_TRANSFORM_PORT`   | `3002`         | Transform HTTP listener |
 | `KEENPIX_MAX_INPUT_PIXELS` | `50000000`     | Decode-time pixel ceiling (decompression-bomb guard) |
 | `KEENPIX_MAX_DIMENSION`    | `4096`         | Longest output side when a request gives no `w`/`h` |
+| `KEENPIX_AVIF_EFFORT` | `3` | Standalone transform service only. Use an integer from 0 to 3. Lower effort reduces AVIF encode time and can change file size and visual detail at the same quality. |
 | `KEENPIX_ORIGIN_TIMEOUT_MS` | `10000`       | Per-attempt origin fetch timeout before `504`    |
+
+If AVIF cache misses saturate the CPU, try `KEENPIX_AVIF_EFFORT=1` on one
+transform instance. Compare fresh encodes at the same width and quality, including
+file size, fine detail and latency. Cached images keep their existing bytes until
+refresh or expiry. Set the value back to `3` and restart the service to restore
+the default for future encodes.
 
 ## Compose images and ports
 
