@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createTransformApp } from './app'
-import { handleTransformRequest } from './transform'
+import { getTransformCapacity, handleTransformRequest } from './transform'
 
 const mocks = vi.hoisted(() => ({
   fetchOrigin: vi.fn(),
@@ -19,6 +19,7 @@ vi.mock('@keenpix/cache', () => ({
   createTransformCache: () => ({
     buildKey: (input: { url: string }) => input.url,
     cacheControl: 'public',
+    probe: async () => true,
     read: mocks.read,
     write: mocks.write,
   }),
@@ -36,7 +37,7 @@ vi.mock('@keenpix/logger', () => ({
   createLogger: () => ({ error: vi.fn(), warn: vi.fn(), info: vi.fn() }),
   runWithLogContext: (_context: unknown, run: () => unknown) => run(),
 }))
-vi.mock('@keenpix/database', () => ({ prisma: {} }))
+vi.mock('@keenpix/database', () => ({ prisma: { $queryRaw: async () => [] } }))
 vi.mock('@keenpix/clickhouse', () => ({ pingClickhouse: vi.fn() }))
 vi.mock('./data-access', () => ({
   getTransformProject: async () => ({
@@ -118,19 +119,20 @@ describe('image transform concurrency', () => {
   })
 
   it('absorbs bursts, coalesces waiting requests and rejects excess without fetching', async () => {
+    const before = getTransformCapacity().totals
     let release: () => void = () => undefined
     const blocked = new Promise<void>((resolve) => {
       release = resolve
     })
     mocks.write.mockReturnValue(blocked)
-    const requests = Array.from({ length: 40 }, (_, i) =>
+    const requests = Array.from({ length: 72 }, (_, i) =>
       requestImage(String(i)),
     )
     try {
       // Four completed outputs can keep writing while their next waiters run.
       await vi.waitFor(() => expect(mocks.write).toHaveBeenCalledTimes(12))
-      requests.push(...['40', '41', '42', '43'].map(requestImage))
-      const duplicate = requestImage('39')
+      requests.push(...['72', '73', '74', '75'].map(requestImage))
+      const duplicate = requestImage('71')
       const writing = requestImage('0')
       const full = await requestImage('overflow')
       expect(full.status).toBe(503)
@@ -140,14 +142,70 @@ describe('image transform concurrency', () => {
       expect(prewarm.status).toBe(503)
       expect(prewarm.headers.get('retry-after')).toBe('1')
       expect(mocks.fetchOrigin).toHaveBeenCalledTimes(12)
+      const health = await createTransformApp().request('/health')
+      expect(health.status).toBe(200)
+      expect(await health.json()).toMatchObject({
+        capacity: {
+          active: 8,
+          activeBackground: 0,
+          waiting: 64,
+          overlappingWrites: 4,
+          maxActive: 8,
+          maxWaiting: 64,
+          maxWaitMs: 2500,
+          totals: {
+            queued: before.queued + 68,
+            rejected: before.rejected + 1,
+            expired: before.expired,
+            prewarmDeferred: before.prewarmDeferred + 1,
+          },
+        },
+      })
       release()
       const responses = await Promise.all([...requests, duplicate, writing])
       expect(responses.every((response) => response.status === 200)).toBe(true)
-      expect(mocks.fetchOrigin).toHaveBeenCalledTimes(44)
+      expect(mocks.fetchOrigin).toHaveBeenCalledTimes(76)
+      expect(getTransformCapacity()).toMatchObject({
+        active: 0,
+        waiting: 0,
+        overlappingWrites: 0,
+      })
     } finally {
       release()
       await Promise.all(requests)
     }
+  })
+
+  it('skips an expired waiter during handoff even if its timer has not run', async () => {
+    const writes = holdCacheWrites()
+    const now = vi.spyOn(performance, 'now').mockReturnValue(0)
+    const before = getTransformCapacity().totals
+    const requests = Array.from({ length: 8 }, (_, i) =>
+      requestImage(String(i)),
+    )
+    try {
+      await vi.waitFor(() => expect(mocks.write).toHaveBeenCalledTimes(8))
+      requests.push(requestImage('expired'))
+      await vi.waitFor(() => expect(getTransformCapacity().waiting).toBe(1))
+      now.mockReturnValue(1000)
+      requests.push(requestImage('next'))
+      await vi.waitFor(() => expect(getTransformCapacity().waiting).toBe(2))
+      now.mockReturnValue(2500)
+      writes.release('0')
+      expect((await requests[8]).status).toBe(503)
+      await vi.waitFor(() => expect(mocks.write).toHaveBeenCalledTimes(9))
+      expect(mocks.write.mock.calls[8][0]).toBe('https://example.test/next.jpg')
+      expect(getTransformCapacity()).toMatchObject({
+        active: 8,
+        waiting: 0,
+        totals: { expired: before.expired + 1, rejected: before.rejected },
+      })
+    } finally {
+      now.mockRestore()
+      writes.releaseAll()
+      await Promise.all(requests)
+    }
+    expect(getTransformCapacity().active).toBe(0)
   })
 
   it('keeps oversized outputs in their original slots until storage settles', async () => {
@@ -237,8 +295,10 @@ describe('image transform concurrency', () => {
         stale: true,
       })
       expect(await (await requestImage('cached')).text()).toBe('cached')
+      const before = getTransformCapacity().totals
       const busy = await requestImage('overflow')
       expect(busy.status).toBe(503)
+      expect(getTransformCapacity().totals.expired).toBe(before.expired + 1)
       expect(busy.headers.get('retry-after')).toBe('1')
       expect(mocks.fetchOrigin).toHaveBeenCalledTimes(8)
       resolveWrite()

@@ -12,6 +12,7 @@ import { Hono } from 'hono'
 import { env } from './env'
 import { getTransformHealth } from './health'
 import {
+  getTransformCapacity,
   handleTransformRequest,
   optimizeProjectImage,
   transformCache,
@@ -93,6 +94,7 @@ export function createTransformApp() {
       return context.json(
         {
           ...health,
+          capacity: getTransformCapacity(),
           service: 'keenpix-transform',
           version: TRANSFORM_API_VERSION,
         },

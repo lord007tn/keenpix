@@ -36,14 +36,20 @@ const logger = createLogger()
 const measurement = createImageMeasurementBuffer(logger)
 const analytics = createRequestEventBuffer({ logger })
 const MAX_ACTIVE_TRANSFORMS = 8
-const MAX_WAITING_TRANSFORMS = 32
+const MAX_WAITING_TRANSFORMS = 64
 // Prewarms and stale refreshes never wait and may hold only this many active
 // slots, so live requests always keep the rest of the capacity.
 const MAX_BACKGROUND_TRANSFORMS = 4
 const MAX_OVERLAPPING_WRITES = 4
 const MAX_OVERLAPPING_OUTPUT_BYTES = 1024 * 1024
 const MAX_WAIT_MS = 2500
-const waiting = new Set<() => void>()
+const waiting = new Set<() => boolean>()
+const capacityTotals = {
+  queued: 0,
+  expired: 0,
+  rejected: 0,
+  prewarmDeferred: 0,
+}
 let active = 0
 let activeBackground = 0
 let overlappingWrites = 0
@@ -152,6 +158,29 @@ function hasBackgroundCapacity() {
   )
 }
 
+export function getTransformCapacity() {
+  return {
+    active,
+    activeBackground,
+    waiting: waiting.size,
+    overlappingWrites,
+    maxActive: MAX_ACTIVE_TRANSFORMS,
+    maxWaiting: MAX_WAITING_TRANSFORMS,
+    maxWaitMs: MAX_WAIT_MS,
+    totals: { ...capacityTotals },
+  }
+}
+
+function handOffToWaiter() {
+  // A busy event loop may deliver a slot before an overdue timeout callback.
+  for (const start of waiting) {
+    if (start()) {
+      return true
+    }
+  }
+  return false
+}
+
 async function runTransform(
   input: Parameters<typeof renderTransform>[0] & {
     background: boolean
@@ -165,18 +194,27 @@ async function runTransform(
     // Only hold the request options while waiting. Download and decode after
     // a running transform passes its slot directly to the oldest waiter.
     await new Promise<void>((resolve, reject) => {
-      const start = () => {
-        clearTimeout(timer)
+      const deadline = performance.now() + MAX_WAIT_MS
+      const expire = () => {
         waiting.delete(start)
-        resolve()
-      }
-      const timer = setTimeout(() => {
-        waiting.delete(start)
+        capacityTotals.expired++
         reject(
           new TransformError('Image transform is busy. Retry shortly.', 503),
         )
-      }, MAX_WAIT_MS)
+      }
+      const start = () => {
+        clearTimeout(timer)
+        if (performance.now() >= deadline) {
+          expire()
+          return false
+        }
+        waiting.delete(start)
+        resolve()
+        return true
+      }
+      const timer = setTimeout(expire, MAX_WAIT_MS)
       waiting.add(start)
+      capacityTotals.queued++
     })
   }
   if (input.background) {
@@ -189,14 +227,11 @@ async function runTransform(
     if (
       !input.background &&
       overlappingWrites < MAX_OVERLAPPING_WRITES &&
-      result.out.buffer.byteLength <= MAX_OVERLAPPING_OUTPUT_BYTES
+      result.out.buffer.byteLength <= MAX_OVERLAPPING_OUTPUT_BYTES &&
+      handOffToWaiter()
     ) {
-      const next = waiting.values().next().value
-      if (next) {
-        handedOff = true
-        overlappingWrites++
-        next()
-      }
+      handedOff = true
+      overlappingWrites++
     }
     await transformCache
       .write(input.cacheKey, input.format, result.out, result.bytesIn)
@@ -208,13 +243,8 @@ async function runTransform(
     }
     if (handedOff) {
       overlappingWrites--
-    } else {
-      const next = waiting.values().next().value
-      if (next) {
-        next()
-      } else {
-        active--
-      }
+    } else if (!handOffToWaiter()) {
+      active--
     }
   }
 }
@@ -268,6 +298,11 @@ async function readOrCreateTransform(
       : active >= MAX_ACTIVE_TRANSFORMS &&
         waiting.size >= MAX_WAITING_TRANSFORMS
   ) {
+    if (input.prewarm) {
+      capacityTotals.prewarmDeferred++
+    } else {
+      capacityTotals.rejected++
+    }
     throw new TransformError('Image transform is busy. Retry shortly.', 503)
   }
   const result = await createTransform({ ...input, background: input.prewarm })
