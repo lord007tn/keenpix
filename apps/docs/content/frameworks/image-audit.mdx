@@ -1,0 +1,148 @@
+---
+title: Image audit CLI
+description: Check rendered HTML for responsive image, priority, and prewarm mistakes locally or in CI.
+icon: ScanSearch
+---
+
+The image audit reads a saved HTML file and checks its Keenpix image URLs. It can also
+compare those URLs with the settings you use for prewarming. It runs locally and does
+not fetch the page, its images, or your project settings.
+
+## Requirements
+
+Run the tool from a Keenpix repository checkout. You need Node.js 22.18 or later and the
+repository dependencies (`pnpm install`). The tool is not published as an npm package.
+
+## 1. Save the rendered HTML
+
+Use HTML that already contains the final `<img>` elements. For a static site, use a file
+from your build output. For a server-rendered page, save the response:
+
+```bash
+curl --fail --silent "http://localhost:3000/" --output page.html
+```
+
+If JavaScript adds the images, open the page in a browser, open the console, and run
+`copy(document.documentElement.outerHTML)`. Paste the result into `page.html`.
+
+Saved HTML can contain signed URLs or account data. Do not commit it or upload it as a
+public CI artifact.
+
+## 2. Run the audit
+
+```bash
+node tooling/image-audit/cli.mjs page.html
+```
+
+Example output:
+
+```text
+WARNING missing-sizes (image 1, line 12)
+  Width srcset has no sizes attribute, so browsers assume the image fills the viewport.
+  Fix: Set sizes to the rendered width, for example (min-width: 768px) 50vw, 100vw.
+
+Checked 1 Keenpix images out of 4 images: 1 warnings, 0 info.
+```
+
+## 3. Compare with prewarm settings
+
+Save the same JSON body that you send to the
+[prewarm endpoint](/docs/reference/sdk-api#prewarm):
+
+```json
+{
+  "sources": ["https://cdn.example.com/hero.jpg"],
+  "widths": [640, 1280, 1920],
+  "formats": ["avif", "webp"],
+  "quality": 75
+}
+```
+
+Save the project settings too. The tool accepts the project response from the SDK API or
+an object with only the fields you need:
+
+```json
+{
+  "id": "YOUR_PROJECT_ID",
+  "autoFormat": true,
+  "defaultQuality": 75,
+  "defaultFit": "cover",
+  "defaultDpr": 1,
+  "maxWidth": 0
+}
+```
+
+```bash
+node tooling/image-audit/cli.mjs page.html \
+  --prewarm prewarm.json \
+  --project project.json
+```
+
+New projects use quality `75`, but you can change that default. If an image URL omits `q`
+and the prewarm request sets `quality`, the tool needs `defaultQuality` to compare them.
+Without it, the report says the value is unknown instead of assuming `75`.
+
+Leave out `sources` to compare every Keenpix image with the same widths and formats. This
+works for the audit only. The prewarm endpoint requires a source.
+
+## 4. Fail a CI job
+
+Build or save the page first, then use strict mode:
+
+```bash
+node tooling/image-audit/cli.mjs page.html \
+  --prewarm prewarm.json \
+  --project project.json \
+  --lcp "img.hero" \
+  --format json \
+  --strict > image-audit.json
+```
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | The audit finished. Without `--strict`, the report can still contain warnings. |
+| `1` | Strict mode found at least one warning. |
+| `2` | An argument or input file is invalid, or the audit could not finish. |
+
+Info findings never fail strict mode. A page with no Keenpix images produces a warning,
+so an empty page shell does not pass a strict check.
+
+## Options
+
+| Option | Use |
+| --- | --- |
+| `--prewarm <file>` | Compare images with a prewarm request. |
+| `--project <file>` | Resolve omitted parameters with your project defaults. |
+| `--host <hostname>` | Recognize a custom image domain whose URLs omit the project ID. Repeat it for more domains. |
+| `--lcp <selector>` | Check that the first match is an eager, high-priority Keenpix image. Use the image you know is the Largest Contentful Paint element. |
+| `--format json` | Print one JSON object with `version`, `summary`, and `findings`. |
+| `--strict` | Exit with code `1` when there are warnings. |
+
+## What it checks
+
+- **Responsive images:** missing `sizes`, invalid `srcset`, width descriptors that differ
+  from the URL, and `sizes="auto"` on an eager image.
+- **Keenpix URLs:** missing dimensions, unsupported `fmt` values, a `<source>` type that
+  differs from its format, and use of Client Hints.
+- **Loading priority:** lazy images with high priority, more than two high-priority
+  images, and preloads that do not match the rendered image.
+- **Prewarming:** widths, formats, quality, fit, DPR, and other transform options that
+  would create a different cache entry.
+- **Layout:** images without `width` and `height` attributes. This is info because CSS can
+  also reserve the space.
+
+Reports identify images by position and line number. They do not print URLs, query
+values, project IDs, or file contents.
+
+## Limitations
+
+- The tool reads markup only. It does not know the rendered CSS size, the visible images,
+  or the Largest Contentful Paint element. Use Lighthouse or browser tools for those.
+- It cannot confirm that a variant is cached, that prewarming finished, or that an image
+  loads. It also does not check signatures or allowed hosts.
+- It checks AVIF and WebP for `fmt=auto`. It does not require a prewarmed JPEG for older
+  browsers.
+- Without `--project`, it assumes auto-format is on and there is no project width cap.
+- It ignores CSS backgrounds, images inside `<noscript>`, shadow DOM, and iframe content.
+- It does not read source dimensions. Keenpix does not enlarge images by default, so a
+  small source can return fewer pixels than the width descriptor.

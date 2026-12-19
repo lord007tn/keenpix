@@ -24,7 +24,7 @@
     "fix": "ultracite fix --max-diagnostics=200",
     "knip": "knip",
     "doctor": "react-doctor apps/app --full --no-dead-code --no-score --fail-on error",
-    "health": "pnpm lint && pnpm typecheck && pnpm test && pnpm knip && pnpm run doctor && pnpm build",
+    "health": "pnpm lint && pnpm typecheck && pnpm test && node --test tooling/image-audit/image-audit.test.mjs && pnpm knip && pnpm run doctor && pnpm build",
     "toolchain": "pnpm health",
     "db:generate": "pnpm --filter @keenpix/database generate",
     "db:migrate": "pnpm --filter @keenpix/database migrate",

@@ -12,6 +12,7 @@ import { ProjectsDataTable } from '@/components/app/projects-data-table'
 import { RecentActivity } from '@/components/app/recent-activity'
 import { RefreshingIndicator } from '@/components/app/refreshing-indicator'
 import { Button } from '@/components/ui/button'
+import { DeliveryAdvice } from '@/features/analytics/delivery-advice'
 import { ResponseLatencyCard } from '@/features/analytics/response-latency-card'
 import { DashboardBodySkeleton } from '@/features/analytics/skeletons'
 import { SourceSplitCards } from '@/features/analytics/source-split-cards'
@@ -222,17 +223,27 @@ function DashboardPage() {
     )
   }
 
-  // A project exists but no traffic has landed yet — the new user needs to be
-  // shown how to actually call keenpix (with their real project id), not left
-  // staring at an all-zero dashboard.
-  const quickStartProject = currentProject ?? projects[0]
+  // Avoid choosing an arbitrary origin when the workspace has multiple projects.
+  const quickStartProject =
+    currentProject ?? (projects.length === 1 ? projects[0] : undefined)
 
   return (
     <div className="@container/main flex flex-1 flex-col gap-4 p-4 md:gap-6 md:p-6">
       {header}
 
-      {quickStartProject && kpis.requests.value === 0 ? (
-        <QuickStart project={quickStartProject} />
+      {quickStartProject ? (
+        <QuickStart
+          initiallyOpen={kpis.requests.value === 0}
+          project={quickStartProject}
+        />
+      ) : null}
+
+      {!(isRefreshing || isError) && kpis.requests.value > 0 ? (
+        <DeliveryAdvice
+          kpis={kpis}
+          search={dashboardSearch}
+          summary={latencySummary}
+        />
       ) : null}
 
       <SourceSplitCards

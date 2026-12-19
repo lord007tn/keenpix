@@ -235,10 +235,10 @@ export function OnboardingChecklist({
             title="Create your first project"
           />
           <Step
-            description="Request https://cdn.keenpix.com/p/<project-id>/img/<source-url> — Keenpix fetches, optimizes, caches, and delivers it. No API key needed."
+            description="Preview one of your own images, then copy responsive code for your site. The guide opens on Overview once your project exists."
             done={false}
             locked={!hasProjects || (cloud && !subscribed)}
-            title="Make your first request"
+            title="Deliver your first image"
           />
         </CardContent>
       </Card>

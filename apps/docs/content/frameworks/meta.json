@@ -4,6 +4,7 @@
   "pages": [
     "index",
     "catalog",
+    "image-audit",
     "react-family",
     "vue-family",
     "svelte-family",

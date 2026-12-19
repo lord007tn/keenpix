@@ -259,12 +259,18 @@ export function LiveDemo() {
           Real projects can also leave fmt unset and let Keenpix choose AVIF,
           WebP, or JPEG from the browser's Accept header.
         </p>
-        <div className="flex gap-4">
+        <div className="flex flex-wrap gap-x-4">
           <a
-            className="inline-flex min-h-11 items-center underline"
+            className="inline-flex min-h-11 items-center font-medium text-white underline"
             href="/signup"
           >
             Start free trial
+          </a>
+          <a
+            className="inline-flex min-h-11 items-center underline"
+            href="#try-your-image"
+          >
+            Try your own image (stays in your browser) ↓
           </a>
           <a
             className="inline-flex min-h-11 items-center underline"

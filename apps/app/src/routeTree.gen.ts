@@ -16,6 +16,7 @@ import { Route as AdminRouteRouteImport } from './routes/admin/route'
 import { Route as AppRouteRouteImport } from './routes/app/route'
 import { Route as ChangelogRouteImport } from './routes/changelog'
 import { Route as DevelopersRouteImport } from './routes/developers'
+import { Route as ImageAuditRouteImport } from './routes/image-audit'
 import { Route as ImageCdnCostCalculatorRouteImport } from './routes/image-cdn-cost-calculator'
 import { Route as ImageCdnPricingDotjsonRouteImport } from './routes/image-cdn-pricing[.]json'
 import { Route as LearnRouteImport } from './routes/learn'
@@ -109,6 +110,11 @@ const ChangelogRoute = ChangelogRouteImport.update({
 const DevelopersRoute = DevelopersRouteImport.update({
   id: '/developers',
   path: '/developers',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ImageAuditRoute = ImageAuditRouteImport.update({
+  id: '/image-audit',
+  path: '/image-audit',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ImageCdnCostCalculatorRoute = ImageCdnCostCalculatorRouteImport.update({
@@ -420,6 +426,7 @@ export interface FileRoutesByFullPath {
   '/accept-invite': typeof AcceptInviteRoute
   '/changelog': typeof ChangelogRoute
   '/developers': typeof DevelopersRoute
+  '/image-audit': typeof ImageAuditRoute
   '/image-cdn-cost-calculator': typeof ImageCdnCostCalculatorRoute
   '/image-cdn-pricing.json': typeof ImageCdnPricingDotjsonRoute
   '/learn': typeof LearnRoute
@@ -486,6 +493,7 @@ export interface FileRoutesByTo {
   '/accept-invite': typeof AcceptInviteRoute
   '/changelog': typeof ChangelogRoute
   '/developers': typeof DevelopersRoute
+  '/image-audit': typeof ImageAuditRoute
   '/image-cdn-cost-calculator': typeof ImageCdnCostCalculatorRoute
   '/image-cdn-pricing.json': typeof ImageCdnPricingDotjsonRoute
   '/learn': typeof LearnRoute
@@ -555,6 +563,7 @@ export interface FileRoutesById {
   '/accept-invite': typeof AcceptInviteRoute
   '/changelog': typeof ChangelogRoute
   '/developers': typeof DevelopersRoute
+  '/image-audit': typeof ImageAuditRoute
   '/image-cdn-cost-calculator': typeof ImageCdnCostCalculatorRoute
   '/image-cdn-pricing.json': typeof ImageCdnPricingDotjsonRoute
   '/learn': typeof LearnRoute
@@ -625,6 +634,7 @@ export interface FileRouteTypes {
     | '/accept-invite'
     | '/changelog'
     | '/developers'
+    | '/image-audit'
     | '/image-cdn-cost-calculator'
     | '/image-cdn-pricing.json'
     | '/learn'
@@ -691,6 +701,7 @@ export interface FileRouteTypes {
     | '/accept-invite'
     | '/changelog'
     | '/developers'
+    | '/image-audit'
     | '/image-cdn-cost-calculator'
     | '/image-cdn-pricing.json'
     | '/learn'
@@ -759,6 +770,7 @@ export interface FileRouteTypes {
     | '/accept-invite'
     | '/changelog'
     | '/developers'
+    | '/image-audit'
     | '/image-cdn-cost-calculator'
     | '/image-cdn-pricing.json'
     | '/learn'
@@ -828,6 +840,7 @@ export interface RootRouteChildren {
   AcceptInviteRoute: typeof AcceptInviteRoute
   ChangelogRoute: typeof ChangelogRoute
   DevelopersRoute: typeof DevelopersRoute
+  ImageAuditRoute: typeof ImageAuditRoute
   ImageCdnCostCalculatorRoute: typeof ImageCdnCostCalculatorRoute
   ImageCdnPricingDotjsonRoute: typeof ImageCdnPricingDotjsonRoute
   LearnRoute: typeof LearnRoute
@@ -922,6 +935,13 @@ declare module '@tanstack/react-router' {
       path: '/developers'
       fullPath: '/developers'
       preLoaderRoute: typeof DevelopersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/image-audit': {
+      id: '/image-audit'
+      path: '/image-audit'
+      fullPath: '/image-audit'
+      preLoaderRoute: typeof ImageAuditRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/image-cdn-cost-calculator': {
@@ -1400,6 +1420,7 @@ const rootRouteChildren: RootRouteChildren = {
   AcceptInviteRoute: AcceptInviteRoute,
   ChangelogRoute: ChangelogRoute,
   DevelopersRoute: DevelopersRoute,
+  ImageAuditRoute: ImageAuditRoute,
   ImageCdnCostCalculatorRoute: ImageCdnCostCalculatorRoute,
   ImageCdnPricingDotjsonRoute: ImageCdnPricingDotjsonRoute,
   LearnRoute: LearnRoute,

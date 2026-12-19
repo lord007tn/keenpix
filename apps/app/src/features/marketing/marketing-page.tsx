@@ -46,6 +46,7 @@ import { REPOSITORY_URL } from '@/shared/repository'
 import { AiExtensionsPreview } from './ai-extensions-preview'
 import { FrameworkLogos } from './framework-logos'
 import { LiveDemo } from './live-demo'
+import { OwnImagePlayground } from './own-image-playground'
 import { PricingComparison } from './pricing-comparison'
 
 // Drop a trailing `.00` so whole-dollar prices read as "$9" not "$9.00".
@@ -302,12 +303,26 @@ export function MarketingPage({
                   Self-host
                 </a>
               </div>
-              <a
-                className="mt-4 inline-flex min-h-11 items-center underline"
-                href="#demo"
-              >
-                See it live ↓
-              </a>
+              <div className="mt-4 flex flex-wrap gap-x-5">
+                <a
+                  className="inline-flex min-h-11 items-center underline"
+                  href="#demo"
+                >
+                  Try the live engine demo
+                </a>
+                <a
+                  className="inline-flex min-h-11 items-center underline"
+                  href="#try-your-image"
+                >
+                  Test your own image ↓
+                </a>
+                <a
+                  className="inline-flex min-h-11 items-center underline"
+                  href="/image-audit"
+                >
+                  Free image audit
+                </a>
+              </div>
               <p className="mt-3 text-white/60 text-xs">
                 14-day trial · card required · trial usage is never billed
               </p>
@@ -347,6 +362,8 @@ export function MarketingPage({
             </div>
           </div>
         </section>
+
+        <OwnImagePlayground />
 
         <section className="border-b bg-background" id="frameworks">
           <div className="mx-auto max-w-6xl px-6 py-14">
