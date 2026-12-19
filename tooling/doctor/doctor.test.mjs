@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { checkCompose, checkEnvironment } from './config-checks.mjs'
 import { runDoctor } from './doctor.mjs'
 import { parseEnvFile } from './env-file.mjs'
-import { parseProbeOrigin } from './probes.mjs'
+import { describeProbe, parseProbeOrigin, readWorkerStall } from './probes.mjs'
 import { assessQueueProgress } from './queue-progress.mjs'
 
 const cliPath = fileURLToPath(new URL('./cli.mjs', import.meta.url))
@@ -115,6 +115,80 @@ test('parses Compose-style env files without resolving references', () => {
   assert.deepEqual(env.duplicates, ['B'])
   assert.deepEqual([...env.interpolated], ['C'])
   assert.deepEqual(env.invalidLines, [6, 7])
+})
+
+test('quoted escapes and literal dollars do not hide interpolation', () => {
+  const env = parseEnvFile(String.raw`A="ab\"cd\\ef\n"
+B='x\'y$VAULT'
+C=$VAULT
+D="prefix-$VAULT"
+E=$$VAULT
+F="\$VAULT"
+G=$$one-$TWO
+H="bad"tail
+I="\a\b\f\v\0"`)
+  assert.equal(env.values.get('A'), 'ab"cd\\ef\n')
+  assert.equal(env.values.get('B'), "x'y$VAULT")
+  assert.equal(env.values.get('E'), '$VAULT')
+  assert.equal(env.values.get('F'), '$VAULT')
+  assert.equal(env.values.get('I'), '\u0007\b\f\v\\')
+  assert.deepEqual([...env.interpolated], ['C', 'D', 'G'])
+  assert.deepEqual(env.invalidLines, [8])
+  const findings = check('KEENPIX_WORKER_SECRET=$FROM_VAULT')
+  assert.ok(ids(findings).includes('env.interpolated'))
+  assert.ok(!ids(findings).includes('env.worker-secret-short'))
+})
+
+test('inherited provider names are unsupported and mixed tags stay private', async () => {
+  for (const name of ['constructor', '__proto__', 'toString']) {
+    assert.ok(
+      ids(check(`EMAIL_PROVIDER=${name}`), 'error').includes(
+        'env.email-provider',
+      ),
+    )
+  }
+  await withFixture(
+    {
+      '.env': goodEnv.replace(
+        'keenpix-worker:v0.4.0',
+        'keenpix-worker:private-build',
+      ),
+    },
+    async (dir) => {
+      for (const format of ['human', 'json']) {
+        const { output } = await runDoctor([
+          '--env',
+          join(dir, '.env'),
+          '--format',
+          format,
+        ])
+        assert.ok(output.includes('KEENPIX_WORKER_IMAGE'))
+        assert.ok(!output.includes('private-build'))
+      }
+    },
+  )
+})
+
+test('shell overrides apply to Compose inputs but leave env_file switches and email intact', async () => {
+  await withFixture(
+    { '.env': `${goodEnv}KEENPIX_RUN_MIGRATIONS=off\n` },
+    async (dir) => {
+      const result = await runDoctor(
+        ['--env', join(dir, '.env'), '--shell-env', '--format', 'json'],
+        {
+          shellEnvironment: {
+            KEENPIX_RUN_MIGRATIONS: 'false',
+            EMAIL_PROVIDER: 'invalid',
+            BETTER_AUTH_SECRET: 'short',
+          },
+        },
+      )
+      const findings = ids(JSON.parse(result.output).findings)
+      assert.ok(findings.includes('env.entrypoint-switch'))
+      assert.ok(!findings.includes('env.email-provider'))
+      assert.ok(findings.includes('env.auth-secret-weak'))
+    },
+  )
 })
 
 test('a complete self-host env file has no errors or warnings', () => {
@@ -248,6 +322,16 @@ test('queue progress never calls a stall the worker does not confirm', () => {
     waiting,
   })
   const stuck = [at(0, 5), at(15, 5), at(30, 5)]
+  const unavailable = readWorkerStall({
+    status: 'unhealthy',
+    components: {
+      queue: { status: 'healthy' },
+      worker: { status: 'unhealthy' },
+    },
+  })
+  assert.deepEqual(ids(assessQueueProgress(stuck, unavailable)), [
+    'queue.worker-unavailable',
+  ])
 
   assert.deepEqual(ids(assessQueueProgress([at(0, 0), at(15, 0)], 'unknown')), [
     'queue.progress',
@@ -273,7 +357,51 @@ test('queue progress never calls a stall the worker does not confirm', () => {
     ids(assessQueueProgress([at(0, 5, 0, 1), at(15, 5, 0, 4)], 'unknown')),
     ['queue.failures', 'queue.progress'],
   )
-  assert.deepEqual(assessQueueProgress([], 'stalled'), [])
+  for (const samples of [[], [at(0, 0)], [at(0, 5), at(15, 0)]]) {
+    assert.deepEqual(ids(assessQueueProgress(samples, 'stalled')), [
+      'queue.stalled',
+    ])
+  }
+})
+
+test('failed HTTP statuses, including draining, never report healthy or unknown', async () => {
+  const origin = parseProbeOrigin('http://127.0.0.1:3000', 'app')
+  for (const service of ['app', 'worker', 'transform', 'docs']) {
+    for (const body of [undefined, {}, { ok: true, status: 'healthy' }]) {
+      assert.equal(
+        describeProbe(service, origin, { status: 500, body })[0].level,
+        'error',
+      )
+    }
+    assert.equal(
+      describeProbe(service, origin, { status: 200, body: {} })[0].level,
+      'unknown',
+    )
+  }
+  await withFixture({ '.env': goodEnv }, async (dir) => {
+    for (const draining of [true, false]) {
+      await withServer(
+        (_req, res) => {
+          if (draining) {
+            json(res, 503, { ok: false, status: 'shutting_down' })
+          } else {
+            res.writeHead(500)
+            res.end('sensitive upstream error')
+          }
+        },
+        async (url) => {
+          const result = await runDoctor([
+            '--env',
+            join(dir, '.env'),
+            '--app-url',
+            url,
+          ])
+          assert.equal(result.exitCode, 1)
+          assert.ok(!result.output.includes('sensitive upstream error'))
+        },
+      )
+    }
+  })
 })
 
 test('probes report health, do not follow redirects, and never print secrets', async () => {

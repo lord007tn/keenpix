@@ -8,6 +8,7 @@ describe('getInspectorAxis', () => {
       offset: 150,
       pan: 0.5,
       start: 0,
+      ticks: 100,
       visible: 1,
     })
   })

@@ -21,8 +21,8 @@ probe URLs it reads local files only and makes no network requests.
 Config:
   --env <file>            Env file to check (default: ./.env when present)
   --compose <file>        Compose file to check (default: ./docker-compose.yml when present)
-  --shell-env             Also use variables exported in this shell; they
-                          override the env file, as they do for Compose
+  --shell-env             Use exported overrides for settings interpolated
+                          by the bundled Compose file
 
 Health probes (loopback IP origins only, e.g. http://127.0.0.1:3000):
   --app-url <origin>      GET /api/health
@@ -154,23 +154,12 @@ export async function runDoctor(
   )
 
   if (envFile || options['shell-env']) {
-    const env = envFile
-      ? parseEnvFile(envFile.text)
-      : {
-          duplicates: [],
-          interpolated: new Set(),
-          invalidLines: [],
-          values: new Map(),
-        }
-    if (options['shell-env']) {
-      for (const [key, value] of Object.entries(shellEnvironment)) {
-        if (value !== undefined) {
-          env.values.set(key, value)
-          env.interpolated.delete(key)
-        }
-      }
-    }
-    findings.push(...checkEnvironment(env))
+    findings.push(
+      ...checkEnvironment(
+        parseEnvFile(envFile?.text ?? ''),
+        options['shell-env'] ? shellEnvironment : undefined,
+      ),
+    )
   } else {
     findings.push({
       fix: 'Pass --env <file>, or --shell-env when the values are exported in this shell.',

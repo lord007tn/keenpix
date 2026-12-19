@@ -15,6 +15,7 @@ export function getInspectorAxis(
       offset: Math.round((paneSize - imageSize) / 2),
       pan: 0.5,
       start: 0,
+      ticks: 100,
       visible: 1,
     }
   }
@@ -24,9 +25,13 @@ export function getInspectorAxis(
   return {
     center: clamped,
     offset: 0 - Math.round(start * imageSize),
-    // How far along the scrollable range the view sits, for a 0–100% slider.
     pan: start / (1 - visible),
     start,
+    // Home and End land exactly on an edge. One arrow moves at most a quarter pane.
+    ticks:
+      paneSize > 0
+        ? Math.max(100, Math.ceil((4 * (imageSize - paneSize)) / paneSize))
+        : 100,
     visible,
   }
 }

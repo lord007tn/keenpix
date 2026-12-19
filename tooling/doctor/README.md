@@ -34,10 +34,12 @@ against the same rules the stack enforces at start-up:
   and worker concurrency.
 - Images left on `latest`, or set to different tags.
 
-Values that reference other variables (`${...}`) are reported as unknown, not guessed.
-Values set only in Coolify, a secret manager, or your shell are not visible. Pass
-`--shell-env` to include variables exported in the current shell; they override the
-file, as they do for Compose interpolation.
+The doctor reports references such as `$NAME` and `${NAME}` as unknown. Single
+quotes and escaped dollars keep text literal. With `--shell-env`, exported values
+override settings interpolated by the bundled Compose file, such as
+`BETTER_AUTH_SECRET`. The app reads migration, seed and email settings from
+`env_file`. Shell exports cannot override those settings here. The doctor does
+not evaluate custom Compose overrides or read Coolify or secret manager settings.
 
 **Compose file (offline).** It reads `./docker-compose.yml` by default, or
 `--compose <file>`, and reports a missing `worker`, `transform`, `app`, or `dragonfly`
@@ -83,12 +85,13 @@ node tooling/doctor/cli.mjs --app-url http://127.0.0.1:3000 \
 | --- | --- |
 | `ok` | No jobs waiting, or jobs started, finished, or failed during the window. |
 | `warn` | Jobs failed during the window. |
-| `error` | The worker reports jobs waiting with no consumer for two minutes. |
+| `error` | The worker is refusing jobs or reports jobs waiting with no consumer for two minutes. |
 | `info` | Jobs did not move, but the worker reports no stall: likely paused or rate-limited. |
 | `unknown` | Jobs did not move and the worker was not probed, so a stall and a paused queue look the same. |
 
-The doctor only calls a stall when the worker confirms it, so an idle or paused queue
-is never reported as an error.
+Only the worker can confirm a stall. Its latest readiness verdict takes precedence
+over earlier samples of an idle queue. An unsuccessful HTTP response, including
+the app's shutdown response, is an error even without `--strict`.
 
 ## Output and exit codes
 

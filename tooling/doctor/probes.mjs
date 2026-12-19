@@ -166,29 +166,25 @@ export function describeProbe(service, origin, result, timeoutMs) {
   }
 
   const body = result.body
+  const failed = result.status < 200 || result.status >= 300
+  const unrecognized = {
+    id,
+    level: failed ? 'error' : 'unknown',
+    message: failed
+      ? `${label} probe ${where} failed with HTTP ${result.status}.`
+      : `${label} returned HTTP ${result.status} without a recognized health payload.`,
+  }
   if (typeof body !== 'object' || body === null) {
-    return [
-      {
-        id,
-        level: 'unknown',
-        message: `${label} probe ${where} returned HTTP ${result.status} without a JSON health payload.`,
-      },
-    ]
+    return [unrecognized]
   }
 
   if (service === 'app') {
     const findings = []
-    if (body.ok === true) {
-      findings.push({
-        id,
-        level: 'ok',
-        message: `${label} is healthy and its database answers.`,
-      })
-    } else if (body.status === 'shutting_down') {
+    if (body.status === 'shutting_down') {
       findings.push({
         fix: 'Wait for the restart to finish, then run the doctor again.',
         id,
-        level: 'warn',
+        level: 'error',
         message: `${label} is shutting down and refusing new traffic.`,
       })
     } else if (body.status === 'degraded') {
@@ -198,12 +194,14 @@ export function describeProbe(service, origin, result, timeoutMs) {
         level: 'error',
         message: `${label} reports "degraded": its database check failed.`,
       })
-    } else {
+    } else if (!failed && body.ok === true) {
       findings.push({
         id,
-        level: 'unknown',
-        message: `${label} returned HTTP ${result.status} with a health payload this doctor does not recognize.`,
+        level: 'ok',
+        message: `${label} is healthy and its database answers.`,
       })
+    } else {
+      findings.push(unrecognized)
     }
     if (body.checks?.prewarmQueue?.status === 'unavailable') {
       findings.push({
@@ -216,6 +214,14 @@ export function describeProbe(service, origin, result, timeoutMs) {
     return findings
   }
 
+  if (service === 'docs') {
+    return !failed && body.ok === true && body.service === 'docs'
+      ? [{ id, level: 'ok', message: `${label} is healthy.` }]
+      : [unrecognized]
+  }
+  if (body.status !== 'unhealthy' && (failed || body.status !== 'healthy')) {
+    return [unrecognized]
+  }
   if (service === 'transform') {
     if (body.status === 'healthy') {
       return [
@@ -251,14 +257,9 @@ export function describeProbe(service, origin, result, timeoutMs) {
         },
       ]
     }
-    const problems = ['queue', 'worker']
-      .filter((name) => body.components?.[name]?.status === 'unhealthy')
-      .map((name) => {
-        const error = body.components[name].error
-        return typeof error === 'string' && error.length <= 160
-          ? `${name}: ${error}`
-          : name
-      })
+    const problems = ['queue', 'worker'].filter(
+      (name) => body.components?.[name]?.status === 'unhealthy',
+    )
     return [
       {
         fix: 'Check `docker compose logs worker transform dragonfly` and that KEENPIX_WORKER_SECRET is the same for app, transform, and worker.',
@@ -269,15 +270,7 @@ export function describeProbe(service, origin, result, timeoutMs) {
     ]
   }
 
-  return body.status === 'healthy' || result.status === 200
-    ? [{ id, level: 'ok', message: `${label} is healthy.` }]
-    : [
-        {
-          id,
-          level: 'error',
-          message: `${label} returned HTTP ${result.status}.`,
-        },
-      ]
+  return [unrecognized]
 }
 
 // Reads the queue counts from an app health payload, or nothing when absent.
@@ -309,5 +302,12 @@ export function readWorkerStall(body) {
   ) {
     return 'stalled'
   }
-  return body.components?.queue?.status === 'healthy' ? 'clear' : 'unknown'
+  if (body.components?.worker?.status === 'unhealthy') {
+    return 'unavailable'
+  }
+  return body.status === 'healthy' &&
+    body.components?.queue?.status === 'healthy' &&
+    body.components?.worker?.status === 'healthy'
+    ? 'clear'
+    : 'unknown'
 }

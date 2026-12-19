@@ -70,7 +70,10 @@ function readWebpHeader(bytes: Uint8Array) {
     }
   }
   if (chunk === 'VP8X') {
+    // Bit 1 of the VP8X feature flags indicates animation.
+    const animated = Math.floor(view.getUint8(20) / 2) % 2 === 1
     return {
+      ...(animated ? { animated: true } : {}),
       format: 'webp' as const,
       width: 1 + readUint24(24),
       height: 1 + readUint24(27),
@@ -84,13 +87,29 @@ function readWebpHeader(bytes: Uint8Array) {
  * JPEG, or WebP file without decoding it. Returns null for anything else or a
  * header it cannot read. Dimensions are as stored, before EXIF orientation.
  */
-export function readImageHeader(bytes: Uint8Array) {
+export function readImageHeader(bytes: Uint8Array, fileSize = bytes.length) {
   if (PNG_SIGNATURE.every((byte, index) => bytes[index] === byte)) {
     if (bytes.length < 24 || readAscii(bytes, 12, 4) !== 'IHDR') {
       return null
     }
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    // APNG requires acTL before the first IDAT. Skip chunk payloads, which
+    // may themselves contain those four bytes, and stop before compressed data.
+    let animated = false
+    let offset = 33
+    while (offset + 8 <= bytes.length) {
+      const chunk = readAscii(bytes, offset + 4, 4)
+      if (chunk === 'acTL' || chunk === 'IDAT') {
+        animated = chunk === 'acTL'
+        break
+      }
+      offset += 12 + view.getUint32(offset)
+    }
+    if (offset + 8 > bytes.length && bytes.length < fileSize) {
+      return null
+    }
     return {
+      ...(animated ? { animated: true } : {}),
       format: 'png' as const,
       width: view.getUint32(16),
       height: view.getUint32(20),

@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/cn/utils'
 import {
   encodeCanvas,
+  getEncodedHeight,
   OUTPUT_FORMATS,
   type OutputFormat,
 } from './helpers/image-playground/encode-canvas'
@@ -124,11 +125,16 @@ export function OwnImageInspector({
   // Every pane draws its image into this same frame, so one position always
   // shows the same part of the picture whatever each file's pixel size is.
   const frameWidth = width * zoom
-  const frameHeight =
-    Math.max(1, Math.round((source.height * width) / source.width)) * zoom
+  const frameHeight = getEncodedHeight(canvas, width) * zoom
   const horizontal = getInspectorAxis(pane.width, frameWidth, center.x)
   const vertical = getInspectorAxis(pane.height, frameHeight, center.y)
   const overviewScale = OVERVIEW_SIZE / Math.max(source.width, source.height)
+
+  function endDrag(event: PointerEvent<HTMLDivElement>) {
+    if (event.pointerId === drag.current.pointerId) {
+      drag.current.pointerId = -1
+    }
+  }
 
   const panes = [
     {
@@ -213,11 +219,14 @@ export function OwnImageInspector({
               <div
                 className="relative h-56 cursor-grab touch-none select-none overflow-hidden active:cursor-grabbing sm:h-80"
                 data-inspector-pane={item.name}
-                onPointerCancel={() => {
-                  drag.current.pointerId = -1
-                }}
+                onLostPointerCapture={endDrag}
+                onPointerCancel={endDrag}
                 onPointerDown={(event) => {
-                  if (event.button !== 0 || !event.isPrimary) {
+                  if (
+                    event.button !== 0 ||
+                    !event.isPrimary ||
+                    drag.current.pointerId !== -1
+                  ) {
                     return
                   }
                   event.currentTarget.setPointerCapture(event.pointerId)
@@ -239,9 +248,7 @@ export function OwnImageInspector({
                     })
                   }
                 }}
-                onPointerUp={() => {
-                  drag.current.pointerId = -1
-                }}
+                onPointerUp={endDrag}
                 ref={index === 0 ? paneRef : undefined}
               >
                 {item.image ? (
@@ -365,7 +372,7 @@ export function OwnImageInspector({
                     aria-valuetext={`${Math.round(view.pan * 100)}%`}
                     className="min-h-11 w-full accent-primary disabled:opacity-50"
                     disabled={view.visible === 1}
-                    max={100}
+                    max={view.ticks}
                     min={0}
                     onChange={(event) =>
                       setCenter({
@@ -373,19 +380,13 @@ export function OwnImageInspector({
                         y: vertical.center,
                         [axis]:
                           view.visible / 2 +
-                          (Number(event.target.value) / 100) *
+                          (Number(event.target.value) / view.ticks) *
                             (1 - view.visible),
                       })
                     }
-                    // One arrow press moves at most a quarter of the pane, so
-                    // the keyboard can reach every pixel at any zoom.
-                    step={
-                      view.visible > 0 && view.visible < 1
-                        ? Math.min(1, (25 * view.visible) / (1 - view.visible))
-                        : 1
-                    }
+                    step={1}
                     type="range"
-                    value={view.pan * 100}
+                    value={Math.round(view.pan * view.ticks)}
                   />
                 </label>
               ))}

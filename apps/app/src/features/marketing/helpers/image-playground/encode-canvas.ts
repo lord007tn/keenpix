@@ -10,6 +10,11 @@ export type OutputFormat = (typeof OUTPUT_FORMATS)[number]['value']
 // encodes never holds more than one full-size scratch canvas.
 let previousEncode: Promise<unknown> = Promise.resolve()
 
+// The capped source canvas may already have rounded a fractional row.
+export function getEncodedHeight(source: HTMLCanvasElement, width: number) {
+  return Math.max(1, Math.round((source.height * width) / source.width))
+}
+
 /**
  * Resizes and encodes a canvas with the browser's own encoder. Resolves to null
  * when the signal aborts, without allocating if it was still waiting its turn.
@@ -24,10 +29,7 @@ export function encodeCanvas(
       return null
     }
     const { format, quality, width } = settings
-    const height = Math.max(
-      1,
-      Math.round((source.height * width) / source.width),
-    )
+    const height = getEncodedHeight(source, width)
     const target = document.createElement('canvas')
     try {
       target.width = width

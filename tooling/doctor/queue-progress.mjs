@@ -4,12 +4,29 @@
 // what it saw and what it could not rule out.
 //
 // samples: [{ at, active, waiting, delayed, failed }] in time order.
-// workerStall: 'stalled' | 'clear' | 'unknown' from the worker probe.
+// The later worker verdict supersedes earlier app snapshots.
 export function assessQueueProgress(samples, workerStall) {
-  if (samples.length === 0) {
-    return []
-  }
   const findings = []
+  if (workerStall === 'unavailable') {
+    findings.push({
+      id: 'queue.worker-unavailable',
+      level: 'error',
+      message:
+        'The worker reports it is not accepting jobs. Check worker readiness before interpreting queue progress.',
+    })
+  } else if (workerStall === 'stalled') {
+    findings.push({
+      fix: 'Restart the worker (`docker compose restart worker`) and check its logs; Workbench shows the waiting jobs.',
+      id: 'queue.stalled',
+      level: 'error',
+      message:
+        'The worker reports prewarm jobs waiting with no active consumer for at least two minutes.',
+    })
+  }
+
+  if (samples.length === 0) {
+    return findings
+  }
   const first = samples[0]
   const last = samples.at(-1)
   const seconds = Math.round((last.at - first.at) / 1000)
@@ -22,6 +39,9 @@ export function assessQueueProgress(samples, workerStall) {
       level: 'warn',
       message: `${newFailures} prewarm job${newFailures === 1 ? '' : 's'} failed during the ${seconds}s observation.`,
     })
+  }
+  if (workerStall === 'stalled' || workerStall === 'unavailable') {
+    return findings
   }
 
   const allIdle = samples.every((sample) => sample.waiting === 0)
@@ -37,17 +57,6 @@ export function assessQueueProgress(samples, workerStall) {
       message: sawActive
         ? 'Prewarm queue has no waiting jobs; active jobs are running.'
         : `Prewarm queue is idle (no waiting jobs${last.delayed ? `, ${last.delayed} delayed for retry` : ''}).`,
-    })
-    return findings
-  }
-
-  if (workerStall === 'stalled') {
-    findings.push({
-      fix: 'Restart the worker (`docker compose restart worker`) and check its logs; Workbench shows the waiting jobs.',
-      id: 'queue.stalled',
-      level: 'error',
-      message:
-        'The worker reports prewarm jobs waiting with no active consumer for at least two minutes.',
     })
     return findings
   }

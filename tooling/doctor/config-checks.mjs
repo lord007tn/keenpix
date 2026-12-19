@@ -49,11 +49,34 @@ const imageVariables = [
   'KEENPIX_DOCS_IMAGE',
 ]
 
-export function checkEnvironment(env) {
+// Checked inputs interpolated by the bundled Compose file. Values passed
+// only through env_file (notably migrations, seed and email) stay file-local.
+const composeInputs = [
+  ...composeRequired,
+  ...imageVariables,
+  'BETTER_AUTH_URL',
+  'KEENPIX_AVIF_EFFORT',
+  'KEENPIX_CACHE_S3_ACCESS_KEY_ID',
+  'KEENPIX_CACHE_S3_BUCKET',
+  'KEENPIX_CACHE_S3_ENDPOINT',
+  'KEENPIX_CACHE_S3_SECRET_ACCESS_KEY',
+  'KEENPIX_DOCS_PORT',
+  'KEENPIX_PORT',
+  'KEENPIX_WORKBENCH_PASSWORD',
+  'KEENPIX_WORKBENCH_USERNAME',
+  'KEENPIX_WORKER_CONCURRENCY',
+]
+
+export function checkEnvironment(env, shell) {
   const findings = []
   const add = (level, id, message, fix) =>
     findings.push(fix ? { fix, id, level, message } : { id, level, message })
   const read = (key) => {
+    if (shell && composeInputs.includes(key) && shell[key] !== undefined) {
+      return shell[key] === ''
+        ? { state: 'empty' }
+        : { state: 'set', value: shell[key] }
+    }
     if (!env.values.has(key)) {
       return { state: 'missing' }
     }
@@ -82,11 +105,14 @@ export function checkEnvironment(env) {
       `Keep a single ${key} line.`,
     )
   }
-  if (env.interpolated.size > 0) {
+  const unresolved = [...env.interpolated].filter(
+    (key) => read(key).state === 'interpolated',
+  )
+  if (unresolved.length > 0) {
     add(
       'unknown',
       'env.interpolated',
-      `${[...env.interpolated].sort().join(', ')} reference other variables; their resolved values were not checked.`,
+      `The resolved values of ${unresolved.sort().join(', ')} were not checked because they reference other variables.`,
     )
   }
 
@@ -251,14 +277,14 @@ export function checkEnvironment(env) {
       'Set EMAIL_PROVIDER and its credentials if teammates need email.',
     )
   } else if (emailProvider.state === 'set') {
-    const required = emailRequirements[emailProvider.value]
-    if (required) {
+    if (Object.hasOwn(emailRequirements, emailProvider.value)) {
+      const required = emailRequirements[emailProvider.value]
       const missing = required.filter((key) => !isSet(key))
       if (missing.length > 0) {
         add(
           'error',
           'env.email-credentials',
-          `EMAIL_PROVIDER is "${emailProvider.value}" but ${missing.join(', ')} is not set. The app refuses to start.`,
+          `The selected email provider requires ${missing.join(', ')}. The app refuses to start without these settings.`,
           `Set ${missing.join(' and ')}.`,
         )
       }
@@ -427,7 +453,7 @@ export function checkEnvironment(env) {
     add(
       'warn',
       'env.image-mixed',
-      `The app, transform, worker, and docs images use different tags (${imageVariables.map((key, index) => `${key}=${tags[index]}`).join(', ')}).`,
+      `Image tags differ across ${imageVariables.join(', ')}.`,
       'Pin all four images to the same vX.Y.Z release.',
     )
   } else if (tags[0] === 'latest') {

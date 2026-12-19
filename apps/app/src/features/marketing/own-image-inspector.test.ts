@@ -70,6 +70,7 @@ function firePointer(
   type: string,
   clientX: number,
   clientY: number,
+  pointerId = 1,
 ) {
   const event = new MouseEvent(type, {
     bubbles: true,
@@ -77,7 +78,7 @@ function firePointer(
     clientX,
     clientY,
   })
-  Object.assign(event, { isPrimary: true, pointerId: 1 })
+  Object.assign(event, { isPrimary: pointerId === 1, pointerId })
   act(() => {
     element?.dispatchEvent(event)
   })
@@ -87,12 +88,12 @@ async function settle() {
   await act(() => vi.advanceTimersByTimeAsync(500))
 }
 
-async function openImage() {
+async function openImage(header = HEADER) {
   const input = container.querySelector('input[type="file"]')
   const file = {
     name: 'photo.jpg',
     size: 204_800,
-    slice: () => ({ arrayBuffer: async () => HEADER.buffer }),
+    slice: () => ({ arrayBuffer: async () => header.buffer }),
   }
   Object.defineProperty(input, 'files', { configurable: true, value: [file] })
   await act(async () => {
@@ -194,6 +195,52 @@ it('magnifies both files at one shared position', async () => {
   ])
 })
 
+it('explains why an animated WebP cannot be compared before decoding', async () => {
+  const header = new Uint8Array(30)
+  header.set(new TextEncoder().encode('RIFF....WEBPVP8X'))
+  header[20] = 2
+  await openImage(header)
+  expect(container.textContent).toContain('Choose a still image')
+  expect(createImageBitmap).not.toHaveBeenCalled()
+  expect(live.size).toBe(0)
+})
+
+it('uses the rounded source canvas height before and after encoding', async () => {
+  vi.stubGlobal('createImageBitmap', async () => ({
+    close: vi.fn(),
+    height: 1001,
+    width: 2000,
+  }))
+  await openImage()
+  act(() => getButton('100%').click())
+  expect(listPaneImages()[0]?.style.height).toBe('481px')
+  await settle()
+  expect(listPaneImages().map((image) => image.style.height)).toEqual([
+    '481px',
+    '481px',
+  ])
+})
+
+it('reaches both edges with integer slider ticks at high zoom', async () => {
+  vi.stubGlobal('createImageBitmap', async () => ({
+    close: vi.fn(),
+    height: 1028,
+    width: 960,
+  }))
+  await openImage()
+  await settle()
+  act(() => getButton('800%').click())
+  const slider = getSlider('Vertical position')
+  const travel = 1028 * 8 - 300
+  expect(slider.step).toBe('1')
+  expect(Number.isInteger(Number(slider.max))).toBe(true)
+  expect(travel / Number(slider.max)).toBeLessThanOrEqual(300 / 4)
+  setSlider('Vertical position', Number(slider.max))
+  expect(listPaneImages()[0]?.style.top).toBe(`-${travel}px`)
+  setSlider('Vertical position', 0)
+  expect(listPaneImages()[0]?.style.top).toBe('0px')
+})
+
 it('moves every pane from a slider, a drag, or the overview', async () => {
   await openImage()
   await settle()
@@ -207,6 +254,9 @@ it('moves every pane from a slider, a drag, or the overview', async () => {
 
   const pane = container.querySelector('[data-inspector-pane="Encode A"]')
   firePointer(pane, 'pointerdown', 200, 100)
+  firePointer(pane, 'pointerdown', 10, 10, 2)
+  firePointer(pane, 'pointerup', 10, 10, 2)
+  firePointer(pane, 'pointercancel', 10, 10, 3)
   firePointer(pane, 'pointermove', 150, 100)
   expect(lefts()).toEqual(['-50px', '-50px'])
   firePointer(pane, 'pointerup', 150, 100)

@@ -94,7 +94,7 @@ export function OwnImagePlayground() {
       }
       return
     }
-    const header = readImageHeader(new Uint8Array(bytes))
+    const header = readImageHeader(new Uint8Array(bytes), file.size)
     if (load !== latestLoad.current) {
       return
     }
