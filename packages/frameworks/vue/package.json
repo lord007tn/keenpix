@@ -1,6 +1,6 @@
 {
   "name": "@keenpix/vue",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "description": "Responsive Keenpix image component and props for Vue 3.",
   "keywords": [
     "keenpix",

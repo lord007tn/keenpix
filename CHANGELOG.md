@@ -2,6 +2,12 @@
 
 All notable changes to Keenpix are documented here.
 
+## [v0.7.2] - 2026-12-19
+
+- Select a single 4xx or 5xx status in Analytics to find affected images, copy their paths and check a fix. You can change or clear the filters even if the request fails.
+- Share a download when different sizes or formats of an image need the same source at the same time. Each variant still gets its own cache entry.
+- Self-hosters using Dragonfly with hashtag locking can set `KEENPIX_QUEUE_PREFIX` on the app and worker. Leave it unset to keep the existing queue.
+
 ## [v0.7.1] - 2026-12-19
 
 - Rank Top images independently by requests and delivered bytes, separate source hosts and keep the selected metric across project changes.

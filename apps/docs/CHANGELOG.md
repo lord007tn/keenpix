@@ -1,5 +1,11 @@
 # @keenpix/docs
 
+## 0.7.2
+
+### Patch Changes
+
+- Explain how to investigate affected images, measure shared downloads and configure a dedicated prewarm queue on Dragonfly.
+
 ## 0.7.1
 
 ### Patch Changes

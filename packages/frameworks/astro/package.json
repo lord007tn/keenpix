@@ -1,6 +1,6 @@
 {
   "name": "@keenpix/astro",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "description": "Keenpix external image service and attributes for Astro.",
   "keywords": [
     "keenpix",

@@ -1,5 +1,11 @@
 # @keenpix/worker
 
+## 0.7.2
+
+### Patch Changes
+
+- Support the optional KEENPIX_QUEUE_PREFIX setting for shared Dragonfly installations. The default queue stays unchanged.
+
 ## 0.7.1
 
 ### Patch Changes

@@ -1,5 +1,18 @@
 # @keenpix/app
 
+## 0.7.2
+
+### Patch Changes
+
+- Show affected images, copyable paths and troubleshooting guidance for a single HTTP error in Analytics. Keep filters available during loading and after errors.
+- Wrap long code examples on the changelog page to fit narrow screens.
+- Support the optional KEENPIX_QUEUE_PREFIX setting for shared Dragonfly installations. The default queue stays unchanged.
+- Updated dependencies
+  - @keenpix/docs@0.7.2
+  - @keenpix/core@0.7.2
+  - @keenpix/transform@0.0.8
+  - @keenpix/cache@0.0.8
+
 ## 0.7.1
 
 ### Patch Changes
