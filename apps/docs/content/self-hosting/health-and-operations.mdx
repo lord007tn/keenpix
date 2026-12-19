@@ -4,6 +4,31 @@ description: Readiness, liveness, Workbench, logging, backups, and the first che
 icon: HeartPulse
 ---
 
+## Check a self-hosted installation
+
+From the root of a Keenpix checkout, use Node.js 22.18 or newer to check your
+local environment and Compose settings. The command reads files without starting
+containers or printing secret values. It works without installed dependencies.
+
+```bash
+node tooling/doctor/cli.mjs --env .env --compose docker-compose.yml
+```
+
+Use `--format json` for automated checks. The offline scan targets the bundled
+self-hosting Compose file. It cannot prove that credentials work or that your
+running containers match those files.
+
+To check the running app, pass a loopback address. The following example also
+observes the prewarm queue four times, 15 seconds apart.
+
+```bash
+node tooling/doctor/cli.mjs --app-url http://127.0.0.1:3000 --observe 4 --interval 15
+```
+
+Unchanged job counts alone cannot distinguish a stalled worker from a pause.
+Use `--worker-url` with a local tunnel to the worker to check readiness. Keep
+the worker and transform ports private.
+
 ## Probe matrix
 
 | Service | Endpoint | Healthy response |
@@ -12,7 +37,7 @@ icon: HeartPulse
 | Transform | `GET /health/live` | Process is accepting requests |
 | Transform | `GET /health/ready` | Required storage and database probes pass |
 | Worker | `GET /health/live` | Worker HTTP process is running |
-| Worker | `GET /health/ready` | Queue and transform dependencies are usable |
+| Worker | `GET /health/ready` | The consumer is running and the queue is reachable. Two minutes of eligible waiting work without activity fails readiness. |
 | Docs | `GET /health` | Documentation server is running |
 
 Use liveness to restart a stuck process. Use readiness to decide whether it should receive traffic.

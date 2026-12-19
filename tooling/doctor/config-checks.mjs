@@ -384,6 +384,15 @@ export function checkEnvironment(env) {
       )
     }
   }
+  const effort = read('KEENPIX_AVIF_EFFORT')
+  if (effort.state === 'set' && !['0', '1', '2', '3'].includes(effort.value)) {
+    add(
+      'error',
+      'env.avif-effort',
+      'The transform service cannot start with this KEENPIX_AVIF_EFFORT.',
+      'Choose an integer from 0 to 3 or remove the setting for the default of 3.',
+    )
+  }
   const concurrency = read('KEENPIX_WORKER_CONCURRENCY')
   if (
     concurrency.state === 'set' &&

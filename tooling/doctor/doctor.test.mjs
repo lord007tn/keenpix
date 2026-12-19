@@ -181,9 +181,11 @@ KEENPIX_MODE=cloud
 EMAIL_PROVIDER=postmark
 KEENPIX_WORKBENCH_USERNAME=operator
 KEENPIX_WORKER_CONCURRENCY=0
+KEENPIX_AVIF_EFFORT=4
 KEENPIX_PORT=http
 `)
   assert.deepEqual(ids(findings, 'error').sort(), [
+    'env.avif-effort',
     'env.email-credentials',
     'env.incomplete-group',
     'env.mode-cloud',

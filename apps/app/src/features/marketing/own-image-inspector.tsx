@@ -195,17 +195,16 @@ export function OwnImageInspector({
       <div>
         <h3 className="font-semibold text-lg">Inspect the fine detail</h3>
         <p className="mt-1 max-w-3xl text-muted-foreground text-sm leading-relaxed">
-          Every pane shows the same spot; encode A uses the settings above. Drag
-          any pane, pick a spot on the overview, or use the position sliders. At
-          100%, one encoded pixel fills one CSS pixel. The original is scaled to
-          match, so detail lost by resizing shows too.
+          Drag any pane or use the sliders to compare the same spot. Encode A
+          uses the settings above. At 100%, one encoded pixel fills one CSS
+          pixel.
         </p>
       </div>
 
       <div
         className={cn(
-          'grid grid-cols-2 gap-2 sm:gap-3',
-          second && 'sm:grid-cols-3',
+          'grid gap-2 sm:gap-3',
+          second ? 'grid-cols-3' : 'grid-cols-2',
         )}
       >
         {panes.map((item, index) => (
@@ -273,7 +272,10 @@ export function OwnImageInspector({
             <figcaption className="mt-2 text-xs">
               <span className="block font-medium">{item.name}</span>
               <span className="block text-muted-foreground tabular-nums">
-                {item.detail} ·{' '}
+                <span className="block break-words sm:inline">
+                  {item.detail}
+                </span>
+                <span className="hidden sm:inline"> · </span>
                 {item.image
                   ? `${(item.image.bytes / 1024).toFixed(1)} KB`
                   : '—'}
