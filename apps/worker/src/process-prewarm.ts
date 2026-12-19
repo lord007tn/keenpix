@@ -1,4 +1,15 @@
-import type { PrewarmTransformJob } from '@keenpix/bullmq'
+import {
+  DelayedError,
+  type Job,
+  type PrewarmTransformJob,
+} from '@keenpix/bullmq'
+import dayjs from 'dayjs'
+
+type PrewarmJob = Pick<
+  Job<PrewarmTransformJob>,
+  'attemptsStarted' | 'data' | 'moveToDelayed'
+>
+const RETRY_SECONDS = /^[1-9]\d?$/
 
 export function createPrewarmProcessor({
   transformUrl,
@@ -9,7 +20,8 @@ export function createPrewarmProcessor({
   secret: string
   timeoutMs: number
 }) {
-  return async (data: PrewarmTransformJob) => {
+  return async (job: PrewarmJob, token?: string) => {
+    const { data } = job
     const response = await fetch(
       new URL('/v1/transforms/prewarm', transformUrl),
       {
@@ -24,9 +36,22 @@ export function createPrewarmProcessor({
       },
     )
     if (!response.ok) {
-      throw new Error(
-        `Prewarm transform failed with HTTP ${response.status}: ${await response.text()}`,
-      )
+      // The transform service declined to start work. Defer the individual
+      // job without spending a failure attempt or occupying a worker slot.
+      const retry = response.headers.get('retry-after')
+      await response.body?.cancel()
+      if (
+        response.status === 503 &&
+        token &&
+        job.attemptsStarted <= 4 &&
+        retry &&
+        RETRY_SECONDS.test(retry)
+      ) {
+        const seconds = Math.max(Number(retry), 2 ** (job.attemptsStarted - 1))
+        await job.moveToDelayed(dayjs().add(seconds, 'second').valueOf(), token)
+        throw new DelayedError()
+      }
+      throw new Error(`Prewarm transform failed with HTTP ${response.status}`)
     }
   }
 }
