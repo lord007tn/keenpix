@@ -80,6 +80,19 @@ describe('readImageHeader', () => {
     ).toEqual({ format: 'webp', width: 4000, height: 2616 })
   })
 
+  it('detects VP8X animation and APNG before the first image data chunk', () => {
+    expect(readImageHeader(riff('VP8X', [0x12]))).toMatchObject({
+      animated: true,
+    })
+    const bytes = new Uint8Array(65)
+    bytes.set(png(10, 10))
+    bytes.set(new TextEncoder().encode('tEXt'), 37)
+    bytes.set(new TextEncoder().encode('acTL'), 49)
+    expect(readImageHeader(bytes)).toMatchObject({ animated: true })
+    bytes.set(new TextEncoder().encode('IDAT'), 37)
+    expect(readImageHeader(bytes)).not.toHaveProperty('animated', true)
+  })
+
   it('rejects other formats and truncated headers', () => {
     expect(
       readImageHeader(new TextEncoder().encode('GIF89a\u0001\u0000')),

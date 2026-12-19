@@ -377,6 +377,15 @@ Failure modes:
 
 ## Scripts
 
+From a repository checkout, run these commands with Node.js 22.18 or newer.
+Preview the setup before using `apply`. The audit requires repository dependencies.
+
+| Task | Command |
+| --- | --- |
+| [Preview a Next.js or Nuxt integration](tooling/init/README.md) | `pnpm images:init --cwd ../store` |
+| [Catch new image warnings in CI](tooling/image-audit/README.md) | `pnpm images:audit page.html --baseline images.json --fail-on-new` |
+| [Check a self-hosted installation](tooling/doctor/README.md) | `pnpm selfhost:doctor --format json` |
+
 | Command | Does |
 |---|---|
 | `pnpm dev` | Dev server on :3000 |

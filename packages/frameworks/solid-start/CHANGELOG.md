@@ -1,5 +1,12 @@
 # @keenpix/solid-start
 
+## 0.5.0
+
+### Patch Changes
+
+- @keenpix/core@0.5.0
+- @keenpix/solid@0.5.0
+
 ## 0.4.0
 
 ### Patch Changes

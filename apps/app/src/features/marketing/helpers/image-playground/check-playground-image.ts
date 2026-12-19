@@ -29,6 +29,13 @@ export function checkPlaygroundImage(
         'Use a JPEG, PNG, or WebP file. Other formats, or files whose header cannot be read, are not decoded here.',
     }
   }
+  if ('animated' in header && header.animated) {
+    return {
+      ok: false as const,
+      reason:
+        'Choose a still image. Animated WebP and PNG files change frames while the encodes show a single frame.',
+    }
+  }
   if (header.width < 1 || header.height < 1) {
     return {
       ok: false as const,

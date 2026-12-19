@@ -1,5 +1,12 @@
 # @keenpix/worker
 
+## 0.5.0
+
+### Patch Changes
+
+- 29d7772: Defer prewarm jobs when the transform service signals temporary overload. Bound the deferrals and keep upstream response bodies out of job errors.
+- f3c1af5: Allow up to eight capacity deferrals before ordinary failure retries begin.
+
 ## 0.4.0
 
 - Fail readiness when eligible prewarm jobs wait for two minutes without worker activity.

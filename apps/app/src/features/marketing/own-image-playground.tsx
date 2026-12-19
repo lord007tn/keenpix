@@ -6,18 +6,17 @@ import {
   checkPlaygroundImage,
   PLAYGROUND_HEADER_BYTES,
 } from './helpers/image-playground/check-playground-image'
+import {
+  encodeCanvas,
+  OUTPUT_FORMATS,
+  type OutputFormat,
+} from './helpers/image-playground/encode-canvas'
+import { OwnImageInspector } from './own-image-inspector'
 import { readImageHeader } from './utils/image-header/read-image-header'
 
 const WIDTH_PRESETS = [320, 640, 960, 1200, 1600]
 const MAX_OUTPUT_WIDTH = 1600
 const FILE_EXTENSION = /\.[^.]+$/
-const FORMATS = [
-  { value: 'webp', label: 'WebP' },
-  { value: 'jpeg', label: 'JPEG' },
-  { value: 'avif', label: 'AVIF' },
-] as const
-
-type OutputFormat = (typeof FORMATS)[number]['value']
 
 interface Source {
   bytes: number
@@ -95,7 +94,7 @@ export function OwnImagePlayground() {
       }
       return
     }
-    const header = readImageHeader(new Uint8Array(bytes))
+    const header = readImageHeader(new Uint8Array(bytes), file.size)
     if (load !== latestLoad.current) {
       return
     }
@@ -158,7 +157,7 @@ export function OwnImagePlayground() {
     const probe = document.createElement('canvas')
     probe.width = 1
     probe.height = 1
-    for (const option of FORMATS) {
+    for (const option of OUTPUT_FORMATS) {
       probe.toBlob((blob) => {
         if (blob?.type !== `image/${option.value}`) {
           setUnsupported((current) => [...new Set([...current, option.value])])
@@ -170,8 +169,8 @@ export function OwnImagePlayground() {
   useEffect(() => {
     if (unsupported.includes(format)) {
       setFormat(
-        FORMATS.find((option) => !unsupported.includes(option.value))?.value ??
-          'jpeg',
+        OUTPUT_FORMATS.find((option) => !unsupported.includes(option.value))
+          ?.value ?? 'jpeg',
       )
     }
   }, [unsupported, format])
@@ -195,48 +194,32 @@ export function OwnImagePlayground() {
     if (!source) {
       return
     }
-    let cancelled = false
+    const controller = new AbortController()
     setOutput(null)
     setError('')
     setStatus('encoding')
     const timer = setTimeout(async () => {
-      const outputHeight = Math.max(
-        1,
-        Math.round((source.canvas.height * outputWidth) / source.canvas.width),
+      const result = await encodeCanvas(
+        source.canvas,
+        { format, quality, width: outputWidth },
+        controller.signal,
       )
-      const target = document.createElement('canvas')
-      target.width = outputWidth
-      target.height = outputHeight
-      const context = target.getContext('2d')
-      if (!context) {
+      if (!result || controller.signal.aborted) {
+        return
+      }
+      if (result.status === 'blocked') {
         setStatus('error')
         setError('This browser blocked canvas drawing, so nothing was encoded.')
         return
       }
-      if (format === 'jpeg') {
-        // JPEG has no alpha; flatten transparency onto white like most encoders.
-        context.fillStyle = '#ffffff'
-        context.fillRect(0, 0, target.width, target.height)
-      }
-      context.imageSmoothingQuality = 'high'
-      context.drawImage(source.canvas, 0, 0, target.width, target.height)
-      const blob = await new Promise<Blob | null>((resolve) =>
-        target.toBlob(resolve, `image/${format}`, quality / 100),
-      )
-      target.width = 0
-      target.height = 0
-      if (cancelled) {
-        return
-      }
-      // Browsers silently fall back to PNG for formats they cannot encode.
-      if (!blob) {
+      if (result.status === 'failed') {
         setError(
           'Could not encode this image. Try a smaller width or another format.',
         )
         setStatus('error')
         return
       }
-      if (blob.type !== `image/${format}`) {
+      if (result.status === 'unsupported') {
         setUnsupported((current) => [...new Set([...current, format])])
         setNotice(
           `This browser can't encode ${format.toUpperCase()} locally. Keenpix encodes it on the server — the live demo above shows a real response.`,
@@ -244,17 +227,17 @@ export function OwnImagePlayground() {
         return
       }
       setOutput({
-        url: URL.createObjectURL(blob),
-        bytes: blob.size,
-        width: outputWidth,
-        height: outputHeight,
+        url: URL.createObjectURL(result.blob),
+        bytes: result.blob.size,
+        width: result.width,
+        height: result.height,
         format,
         quality,
       })
       setStatus('ready')
     }, 150)
     return () => {
-      cancelled = true
+      controller.abort()
       clearTimeout(timer)
     }
   }, [source, format, outputWidth, quality])
@@ -357,7 +340,7 @@ export function OwnImagePlayground() {
                 Format
               </legend>
               <div className="flex gap-1">
-                {FORMATS.map((option) => (
+                {OUTPUT_FORMATS.map((option) => (
                   <button
                     aria-pressed={format === option.value}
                     className="min-h-11 flex-1 rounded-md border px-2 text-sm hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50 aria-pressed:bg-primary aria-pressed:text-primary-foreground"
@@ -569,6 +552,18 @@ export function OwnImagePlayground() {
             </div>
           </div>
         </div>
+        {source ? (
+          <OwnImageInspector
+            encode={output}
+            encodePending={status === 'encoding'}
+            format={format}
+            key={source.url}
+            quality={quality}
+            source={source}
+            unsupported={unsupported}
+            width={outputWidth}
+          />
+        ) : null}
       </div>
     </section>
   )
